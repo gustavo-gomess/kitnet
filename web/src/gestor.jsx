@@ -50,12 +50,17 @@ export function Painel({ eu }) {
 function Chamado({ r, feito }) {
   const [resposta, setResposta] = useState(r.resposta ?? '');
   const a = useAcao();
-  const salvar = (situacao) => a.fazer(async () => { await api(`/reclamacoes/${r.id}`, { metodo: 'PUT', corpo: { situacao, resposta } }); await feito(); });
+  const salvar = async (situacao) => { await api(`/reclamacoes/${r.id}`, { metodo: 'PUT', corpo: { situacao, resposta } }); await feito(); };
+  const enviada = r.resposta && resposta.trim() === r.resposta;
   return <div className="cartao"><small className={`selo ${r.situacao}`}>{{ aberta: 'Novo', andamento: 'Resolvendo', resolvida: 'Resolvido' }[r.situacao]}</small>
     <p><b>{r.assunto}</b></p><p>{r.descricao}</p><p className="miudo">{r.nome}, {r.unidade}</p>
     {r.foto_id && <a href={`/api/arquivos/${r.foto_id}`} target="_blank" rel="noreferrer"><img className="previa" src={`/api/arquivos/${r.foto_id}`} alt="Foto do problema" /></a>}
-    {r.situacao !== 'resolvida' ? <><Campo rotulo="Resposta para a pessoa" linhas={2} placeholder="Exemplo: vou aí amanhã de manhã" value={resposta} onChange={(e) => setResposta(e.target.value)} />
-      <Botao tipo="claro" ocupado={a.ocupado} onClick={() => salvar('andamento')}>Responder</Botao><Botao ocupado={a.ocupado} onClick={() => salvar('resolvida')}>Já resolvi</Botao><Erro>{a.erro}</Erro></> : r.resposta && <p className="caixa">{r.resposta}</p>}
+    {r.situacao !== 'resolvida' ? <><Campo rotulo="Resposta para a pessoa" linhas={2} placeholder="Exemplo: vou aí amanhã de manhã" maxLength={1000} value={resposta} erro={a.erroDe('resposta')} onChange={(e) => setResposta(e.target.value)} />
+      {enviada && <p className="bom" role="status">Resposta enviada.</p>}
+      <Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(() => salvar('andamento'))}>Responder</Botao>
+      <Confirmar tipo="" botao="Já resolvi" pergunta="O problema foi resolvido?" sim="Sim, já resolvi" acao={() => salvar('resolvida')}>{resposta.trim() && !enviada && <p>A resposta que você escreveu vai junto.</p>}</Confirmar></>
+      : <>{r.resposta && <p className="caixa">{r.resposta}</p>}<Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(() => salvar(r.resposta ? 'andamento' : 'aberta'))}>Abrir de novo</Botao></>}
+    <Erro>{a.erroGeral}</Erro>
   </div>;
 }
 

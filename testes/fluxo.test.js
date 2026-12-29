@@ -103,7 +103,17 @@ test('do anúncio ao fim do aluguel', async () => {
   const rec = (await ana('POST', `/locacoes/${l.id}/reclamacoes`, { assunto: 'Água', descricao: 'pinga' })).j;
   assert.equal((await beto('PUT', `/reclamacoes/${rec.id}/foto`, JPG)).status, 404);
   assert.equal((await ana('PUT', `/reclamacoes/${rec.id}/foto`, JPG)).status, 200);
-  await gestor('PUT', `/reclamacoes/${rec.id}`, { situacao: 'resolvida', resposta: 'feito' });
+  const responder = (p, situacao, resposta) => p('PUT', `/reclamacoes/${rec.id}`, { situacao, resposta });
+  const problema = async () => { const r = (await ana('GET', `/locacoes/${l.id}`)).j.reclamacoes[0]; return [r.situacao, r.resposta]; };
+  assert.equal((await responder(ana, 'resolvida', 'x')).status, 403, 'só o gestor responde');
+  assert.equal((await responder(gestor, 'andamento', '  ')).status, 400, 'responder pede o texto');
+  assert.deepEqual(await problema(), ['aberta', null]);
+  assert.equal((await responder(gestor, 'andamento', 'vou amanhã')).status, 200);
+  assert.equal((await responder(gestor, 'resolvida', 'feito')).status, 200);
+  assert.deepEqual(await problema(), ['resolvida', 'feito']);
+  assert.equal((await responder(gestor, 'andamento', 'feito')).status, 200);
+  assert.deepEqual(await problema(), ['andamento', 'feito'], 'abrir de novo mantém a resposta');
+  await responder(gestor, 'resolvida', 'feito');
 
   const mes = hoje().slice(0, 7);
   const rel = (await gestor('GET', `/relatorio?mes=${mes}`)).j;

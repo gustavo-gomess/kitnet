@@ -557,7 +557,9 @@ export function criarApp(db) {
   });
   app.put('/api/reclamacoes/:id', gestor, async (req, res) => {
     exige(['aberta', 'andamento', 'resolvida'].includes(req.body.situacao), 'Escolha a situação.');
-    await q('update reclamacoes set situacao=$2, resposta=$3 where id=$1', [Number(req.params.id) || 0, req.body.situacao, texto(req.body.resposta, 1000) || null]);
+    const resposta = texto(req.body.resposta, 1000);
+    exige(resposta || req.body.situacao !== 'andamento', 'Escreva a resposta para a pessoa e toque em Responder.', 400, 'resposta');
+    await q('update reclamacoes set situacao=$2, resposta=$3 where id=$1', [Number(req.params.id) || 0, req.body.situacao, resposta || null]);
     res.json({ ok: true });
   });
 
