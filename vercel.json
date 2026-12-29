@@ -1,0 +1,5 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "web/dist",
+  "rewrites": [{ "source": "/api/:caminho*", "destination": "https://TROQUE-PELO-SEU-APP.onrender.com/api/:caminho*" }]
+}

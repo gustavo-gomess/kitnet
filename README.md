@@ -1,0 +1,102 @@
+# Kitnets e Boxes
+
+App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular, pelo navegador, e pode ser instalado como aplicativo (PWA).
+
+**Situação:** funciona no computador local. Ainda não foi publicado. O Asaas e o Gov.br foram testados só com simulação.
+
+## O que faz
+
+**Inquilino**
+- Escolhe kitnet ou box e vê preço e o que está livre
+- Faz o cadastro e envia fotos dos documentos, um por tela
+- Lê o contrato, assina no site do Gov.br e envia de volta
+- Paga com Pix copia e cola ou QR Code, e vê o que já pagou
+- Avisa um problema com foto e acompanha a resposta
+- Vê quanto pagaria se saísse antes do prazo
+
+**Gestor**
+- Tela inicial com o que resolver hoje: pedidos, pagamentos e problemas
+- Cadastra unidades, aprova pedidos e gera o contrato em PDF
+- Lembra o inquilino pelo WhatsApp 5 dias antes do vencimento, com a mensagem pronta
+- Faz a conta da saída: multa proporcional, dias usados, consertos e saldo do caução
+- Baixa o relatório do mês para a contadora em PDF ou planilha
+
+## Rodar no computador
+
+Precisa só do [Node.js](https://nodejs.org) 20.12 ou mais novo.
+
+```
+npm install
+npm run exemplo   # cria dados inventados (apaga o banco local)
+npm run dev       # monta as telas e liga em http://localhost:3000
+```
+
+| Quem | Celular | Senha |
+| --- | --- | --- |
+| Gestor | 11 90000-0001 | 123456 |
+| Inquilina | 11 90000-0002 | 123456 |
+
+Para abrir no celular, use o endereço de Wi-Fi que aparece ao ligar. Para instalar como aplicativo é preciso HTTPS, então isso só funciona depois de publicar.
+
+O banco local é um Postgres embutido, gravado em `dados/`. Não precisa instalar banco. Só um programa pode usá-lo por vez: desligue o app antes de rodar `npm run exemplo`.
+
+## Como é por dentro
+
+```
+web/       telas (React). publico, inquilino e gestor ficam em web/src
+server/    app.js (rotas), calculos.js (contas), contrato.js (PDFs), pix.js, asaas.js, schema.sql
+testes/    npm test, e o "celular" usado pelo agente de teste
+.claude/agents/   os dois agentes
+```
+
+Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, porque são poucos. Cada foto é reduzida no celular antes de subir.
+
+### Etapas de uma locação
+
+`documentos → analise → assinar → conferir → ativa → encerrada` (ou `recusada`)
+
+### Regras que o app segue
+
+- O aluguel vence no mesmo dia do início, depois de cada mês usado.
+- Atraso no aluguel: 2% de multa e 1% de juros ao mês, por dia.
+- Sair antes: multa cheia × dias que faltam ÷ dias do contrato. Pode ser descontada do caução.
+- Na kitnet, o caução é de no máximo 3 aluguéis.
+- Caução não entra como receita. O que for descontado dele na saída entra.
+- Se o pedido não é aprovado, os documentos são apagados.
+
+## Suposições a confirmar com o cliente
+
+- Prazo sugerido de 6 meses e multa cheia igual ao caução. O gestor pode mudar em cada contrato.
+- O gestor aprova todo pedido, inclusive de box.
+- Kitnet pede RG ou CNH e comprovante de renda. Box pede só RG ou CNH.
+- Água e luz não são cobradas à parte.
+- Os textos dos contratos são **modelos**. Um advogado precisa revisar antes do uso. Dá para mudar em Mais > Texto dos contratos.
+
+## Pagamentos
+
+**Sem Asaas (padrão):** o Pix sai da chave do dono, sem taxa de provedor. O app não sabe quando o dinheiro caiu: o inquilino avisa e o gestor confirma.
+
+**Com Asaas:** preencha as três linhas `ASAAS_` do `.env`. O app passa a gerar boleto com Pix, a pedir ao Asaas o aviso de 5 dias e a dar baixa sozinho. No Asaas, crie um webhook de cobranças para `https://SEU-APP.onrender.com/api/webhook/asaas` com o mesmo token. Teste primeiro na conta de teste deles (sandbox).
+
+## Publicar
+
+1. **Neon:** crie o projeto e copie o endereço de conexão. As tabelas são criadas sozinhas quando o app liga.
+2. **Render:** crie um Blueprint com este repositório (usa `render.yaml`) e preencha `DATABASE_URL`, `GESTOR_CELULAR` e `GESTOR_SENHA`. Aqui o app já funciona inteiro, com telas e tudo.
+3. **Vercel:** troque o endereço em `vercel.json` pelo do Render e importe o repositório.
+
+O plano grátis do Render dorme depois de 15 minutos parado, e o da Vercel é só para uso não comercial. Servem para testar. Com inquilinos de verdade, use planos pagos, ou fique só com o Render.
+
+## Agentes
+
+- **construtor:** faz mudanças no app sem deixar ele crescer.
+- **inquilino-leigo:** faz o papel de uma pessoa que não entende de tecnologia e usa o app em um celular de teste.
+
+No Claude Code, dentro desta pasta: *"Use o construtor para fazer X e depois o inquilino-leigo para testar"*. Para o segundo, deixe ligados o app (`npm run dev`) e o celular (`node testes/celular.js ligar`, precisa do Google Chrome).
+
+## Testes
+
+`npm test` confere as contas, o caminho completo de uma locação, quem pode ver o quê e o Asaas simulado. Para rodar em um Postgres de verdade e **vazio**: `TESTE_DATABASE_URL=... node --test testes/fluxo.test.js`.
+
+## Segurança
+
+Este repositório é público. Senhas, chaves, documentos e dados de pessoas ficam fora dele (`.env` e `dados/` são ignorados pelo Git).

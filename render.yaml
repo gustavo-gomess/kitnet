@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: kitnet
+    runtime: node
+    plan: free # troque por um plano pago antes de usar com inquilinos de verdade: o grátis dorme
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/eu
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: DATABASE_URL, sync: false }
+      - { key: GESTOR_CELULAR, sync: false }
+      - { key: GESTOR_SENHA, sync: false }
