@@ -1,0 +1,91 @@
+// Contas do aluguel. Tudo em centavos e em datas 'AAAA-MM-DD'.
+const DIA = 86400000;
+const ms = (d) => Date.parse(d + 'T00:00:00Z');
+const iso = (n) => new Date(n).toISOString().slice(0, 10);
+
+export const hoje = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+export const somaDias = (d, n) => iso(ms(d) + n * DIA);
+export const dias = (de, ate) => Math.round((ms(ate) - ms(de)) / DIA);
+
+export function somaMeses(d, n) {
+  const [a, m, dia] = d.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(a, m - 1 + n + 1, 0)).getUTCDate();
+  return iso(Date.UTC(a, m - 1 + n, Math.min(dia, ultimo)));
+}
+
+export function dataValida(d) {
+  return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(ms(d)) && iso(ms(d)) === d;
+}
+
+// Atraso: 2% de multa + 1% de juros ao mês, por dia de atraso. Só no aluguel.
+export function valorHoje(c, dia = hoje()) {
+  const atraso = dias(c.vencimento, dia);
+  if (c.tipo !== 'aluguel' || c.situacao !== 'aberta' || atraso <= 0) return c.valor_centavos;
+  return Math.round(c.valor_centavos * (1 + 0.02 + (0.01 / 30) * atraso));
+}
+
+// Aluguel vence depois do mês usado (com caução, a lei não deixa cobrar adiantado).
+export function mesesDeAluguel(inicio, ate) {
+  const lista = [];
+  for (let i = 1; ; i++) {
+    const vencimento = somaMeses(inicio, i);
+    if (vencimento > ate) return lista;
+    lista.push({ de: somaMeses(inicio, i - 1), ate: vencimento, vencimento });
+  }
+}
+
+// Luz: a cota é por mês. Leitura atrasada soma a cota dos meses que passaram, para não cobrar a mais.
+export function contaLuz({ anterior, atual, desde, ate, cota, preco }) {
+  const meses = Math.max(1, Math.round(dias(desde, ate) / 30));
+  const usado = atual - anterior;
+  const extra = Math.max(0, usado - cota * meses);
+  return { usado, cota: cota * meses, extra, valor: Math.round(extra * preco * 100) };
+}
+
+// Multa por sair antes: proporcional aos dias que faltam (Lei 8.245, art. 4º).
+export function multaSaida({ inicio, meses, multa_centavos }, saida) {
+  const fim = somaMeses(inicio, meses);
+  const faltam = Math.max(0, dias(saida, fim));
+  return { fim, faltam, valor: Math.round((multa_centavos * faltam) / dias(inicio, fim)) };
+}
+
+export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos = 0, semMulta = false }) {
+  const debitos = [];
+  const creditos = [];
+  const multa = multaSaida(locacao, saida);
+  if (!semMulta && multa.valor > 0) debitos.push({ texto: `Multa por sair antes (faltam ${multa.faltam} dias)`, valor: multa.valor });
+
+  const alugueis = cobrancas.filter((c) => c.tipo === 'aluguel' && c.situacao !== 'cancelada');
+  for (const c of alugueis) {
+    const total = dias(c.periodo_inicio, c.periodo_fim);
+    const usados = Math.min(total, Math.max(0, dias(c.periodo_inicio, saida)));
+    if (c.situacao === 'aberta' && usados > 0) {
+      const valor = usados === total ? valorHoje(c, saida) : Math.round((c.valor_centavos * usados) / total);
+      debitos.push({ texto: usados === total ? `${c.descricao} em aberto` : `${c.descricao}: ${usados} dias usados`, valor });
+    }
+    if (c.situacao === 'paga' && usados < total) {
+      creditos.push({ texto: `${c.descricao} pago e não usado`, valor: Math.round((c.valor_centavos * (total - usados)) / total) });
+    }
+  }
+  for (const c of cobrancas.filter((x) => ['luz', 'acerto'].includes(x.tipo) && x.situacao === 'aberta')) debitos.push({ texto: c.descricao, valor: c.valor_centavos });
+  if (danos > 0) debitos.push({ texto: 'Consertos no imóvel', valor: danos });
+  const caucao = cobrancas.filter((c) => c.tipo === 'caucao' && c.situacao === 'paga').reduce((t, c) => t + (c.valor_pago_centavos ?? c.valor_centavos), 0);
+  if (caucao) creditos.push({ texto: 'Caução pago na entrada', valor: caucao });
+  if (caucao && rendimento > 0) creditos.push({ texto: 'Rendimento da poupança', valor: rendimento });
+
+  const soma = (l) => l.reduce((t, x) => t + x.valor, 0);
+  return { fim: multa.fim, debitos, creditos, totalDebitos: soma(debitos), totalCreditos: soma(creditos), saldo: soma(creditos) - soma(debitos) };
+}
+
+export function cpfValido(cpf) {
+  if (!/^\d{11}$/.test(cpf) || /^(\d)\1+$/.test(cpf)) return false;
+  const digito = (n) => {
+    let s = 0;
+    for (let i = 0; i < n; i++) s += Number(cpf[i]) * (n + 1 - i);
+    return ((s * 10) % 11) % 10;
+  };
+  return digito(9) === Number(cpf[9]) && digito(10) === Number(cpf[10]);
+}
+
+export const reais = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' ');
+export const dataBR = (d) => d.split('-').reverse().join('/');

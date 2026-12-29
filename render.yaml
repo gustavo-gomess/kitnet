@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: kitnet
+    runtime: node
+    region: ohio # crie o banco do Neon também em Ohio, para ficarem perto
+    plan: free # troque pelo plano pago mais barato antes de usar com inquilinos de verdade: o grátis dorme
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/eu
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: DATABASE_URL, sync: false }
+      - { key: GESTOR_CELULAR, sync: false }
+      - { key: GESTOR_SENHA, sync: false }
+      - { key: WHATSAPP_TOKEN, sync: false } # opcional, veja o README
+      - { key: WHATSAPP_NUMERO_ID, sync: false }

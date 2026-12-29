@@ -1,0 +1,123 @@
+create table if not exists usuarios (
+  id serial primary key,
+  papel text not null check (papel in ('gestor','inquilino')),
+  nome text not null,
+  celular text not null unique,
+  cpf text,
+  senha_hash text not null,
+  erros int not null default 0,
+  bloqueado_ate timestamptz,
+  asaas_cliente text,
+  criado_em timestamptz not null default now()
+);
+create table if not exists sessoes (
+  token_hash text primary key,
+  usuario_id int not null references usuarios(id) on delete cascade,
+  expira_em timestamptz not null
+);
+create table if not exists arquivos (
+  id text primary key,
+  dono_id int references usuarios(id) on delete cascade,
+  mime text not null,
+  nome text not null,
+  dados bytea not null,
+  publico boolean not null default false,
+  criado_em timestamptz not null default now()
+);
+create table if not exists unidades (
+  id serial primary key,
+  tipo text not null check (tipo in ('kitnet','box')),
+  nome text not null,
+  descricao text not null default '',
+  valor_centavos int not null check (valor_centavos > 0),
+  caucao_centavos int not null default 0 check (caucao_centavos >= 0),
+  foto_id text references arquivos(id) on delete set null,
+  oculta boolean not null default false
+);
+create table if not exists locacoes (
+  id serial primary key,
+  unidade_id int not null references unidades(id),
+  inquilino_id int not null references usuarios(id),
+  situacao text not null default 'documentos' check (situacao in
+    ('documentos','analise','assinar','conferir','ativa','recusada','encerrada')),
+  inicio date,
+  meses int,
+  valor_centavos int,
+  caucao_centavos int,
+  multa_centavos int,
+  contrato_texto text,
+  contrato_id text references arquivos(id),
+  assinado_id text references arquivos(id),
+  final_id text references arquivos(id),
+  motivo text,
+  encerrada_em date,
+  criado_em timestamptz not null default now()
+);
+-- Uma unidade nunca fica com duas pessoas ao mesmo tempo.
+create unique index if not exists uma_locacao_por_unidade on locacoes (unidade_id)
+  where situacao in ('analise','assinar','conferir','ativa');
+create table if not exists documentos (
+  locacao_id int not null references locacoes(id) on delete cascade,
+  tipo text not null,
+  arquivo_id text not null references arquivos(id) on delete cascade,
+  primary key (locacao_id, tipo)
+);
+create table if not exists cobrancas (
+  id serial primary key,
+  locacao_id int not null references locacoes(id),
+  tipo text not null check (tipo in ('aluguel','caucao','acerto')),
+  descricao text not null,
+  periodo_inicio date,
+  periodo_fim date,
+  vencimento date not null,
+  valor_centavos int not null check (valor_centavos > 0),
+  situacao text not null default 'aberta' check (situacao in ('aberta','paga','cancelada')),
+  paga_em date,
+  valor_pago_centavos int,
+  forma text,
+  informada_em timestamptz,
+  avisada_em timestamptz,
+  asaas_id text unique,
+  boleto_url text,
+  unique (locacao_id, tipo, vencimento)
+);
+create table if not exists reclamacoes (
+  id serial primary key,
+  locacao_id int not null references locacoes(id),
+  assunto text not null,
+  descricao text not null default '',
+  foto_id text references arquivos(id),
+  situacao text not null default 'aberta' check (situacao in ('aberta','andamento','resolvida')),
+  resposta text,
+  criado_em timestamptz not null default now()
+);
+create table if not exists ajustes (
+  chave text primary key,
+  valor text not null
+);
+
+-- Luz: cada unidade tem uma cota incluída no aluguel. O que passar vira cobrança extra.
+alter table unidades add column if not exists cota_kwh int check (cota_kwh >= 0);
+alter table locacoes add column if not exists cota_kwh int;
+alter table cobrancas drop constraint if exists cobrancas_tipo_check;
+alter table cobrancas add constraint cobrancas_tipo_check check (tipo in ('aluguel','caucao','acerto','luz'));
+create table if not exists leituras (
+  id serial primary key,
+  locacao_id int not null references locacoes(id),
+  data date not null,
+  medidor int not null check (medidor >= 0),
+  inicial boolean not null default false,
+  usado int not null default 0,
+  cota int not null default 0,
+  preco numeric(10,4) not null default 0,
+  cobranca_id int references cobrancas(id),
+  foto_id text references arquivos(id)
+);
+
+-- Recebeu menos do que cobrou: a diferença vira outra cobrança, ligada à primeira.
+alter table cobrancas add column if not exists origem_id int references cobrancas(id);
+-- Avisos automáticos pelo WhatsApp: cada um sai uma vez só.
+create table if not exists avisos (
+  chave text primary key,
+  enviado_em timestamptz not null default now()
+);
