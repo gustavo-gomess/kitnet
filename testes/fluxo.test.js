@@ -188,6 +188,14 @@ test('luz: leitura, cobrança, engano e saída', async () => {
   assert.equal((await ler(null)).status, 400);
   assert.equal((await ler(660, { simular: true })).j.valor, 5700);
   assert.equal((await gestor('GET', `/locacoes/${l.id}`)).j.leituras.length, 1, 'simular não grava');
+  // troca de medidor: número final do velho e começo do novo no mesmo dia, sem perder a conta
+  assert.equal((await ler(660)).j.valor, 5700);
+  assert.equal((await ler(10, { inicial: true })).j.inicial, true);
+  const trocado = (await gestor('GET', `/locacoes/${l.id}`)).j;
+  assert.deepEqual([trocado.leituras[0].medidor, trocado.leituras.length], [10, 3]);
+  assert.equal(trocado.cobrancas.find((c) => c.tipo === 'luz').valor_centavos, 5700, 'a luz do medidor velho continua cobrada');
+  for (let i = 0; i < 2; i++) assert.equal((await gestor('POST', `/locacoes/${l.id}/leitura/desfazer`, {})).status, 200);
+  assert.equal((await gestor('GET', `/locacoes/${l.id}`)).j.leituras.length, 1, 'desfez a troca');
   const [a1, a2] = await Promise.all([ler(660), ler(660)]);
   assert.deepEqual([a1.status, a2.status].sort(), [200, 400], 'dois toques, uma conta');
   assert.equal((await gestor('GET', '/painel')).j.luz, 0);

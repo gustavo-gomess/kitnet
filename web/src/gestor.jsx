@@ -215,6 +215,7 @@ export function Luz() {
   </Tela>;
 }
 
+const mostrarAviso = (caixa) => caixa?.scrollIntoView({ block: 'center' });
 function Medidor({ l, preco, feito }) {
   const [n, setN] = useState('');
   const [conta, setConta] = useState(null);
@@ -222,7 +223,8 @@ function Medidor({ l, preco, feito }) {
   const [foto, setFoto] = useState(null);
   const a = useAcao();
   const u = l.ultima;
-  const base = !u || troca;
+  const anotadaHoje = u?.data === hoje();
+  const trocar = (v) => { setTroca(v); setN(''); a.setErro(''); };
   const enviar = (extra) => api(`/locacoes/${l.id}/leitura`, { corpo: { medidor: n.trim() === '' ? null : Number(n), ...extra } });
   return <div className="cartao"><b>{l.unidade}</b><p>{l.inquilino}. Cota: {l.cota} kWh por mês.</p>
     {u && <p className="miudo">Última leitura: {u.medidor} em {dataBR(u.data)}.{!u.inicial && ` Usou ${u.usado} kWh.`}</p>}
@@ -234,12 +236,17 @@ function Medidor({ l, preco, feito }) {
       <label className="botao link">{foto ? 'Trocar a foto' : 'Juntar foto do medidor (se quiser)'}<input type="file" accept="image/*" className="escondido" onChange={(e) => { const f = e.target.files[0]; if (f) a.fazer(async () => { const dados = await prepararArquivo(f); setFoto({ dados, url: URL.createObjectURL(dados) }); }); }} /></label>
       <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { const x = await enviar({}); if (foto) await api(`/leituras/${x.id}/foto`, { arquivo: foto.dados }).catch(() => {}); await feito(); })}>{conta.valor > 0 ? 'Cobrar do inquilino' : 'Salvar a leitura'}</Botao>
       <Botao tipo="claro" onClick={() => setConta(null)}>Corrigir o número</Botao><Erro>{a.erro}</Erro></div>
-      : <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { if (base) { await enviar({ inicial: true }); await feito(); } else setConta(await enviar({ simular: true })); }); }}>
-        <Campo rotulo={troca ? 'Número do medidor novo' : 'Número no medidor hoje'} inputMode="numeric" value={n} onChange={(e) => setN(e.target.value.replace(/\D/g, ''))} />
-        <Botao type="submit" tipo={l.ler || troca ? '' : 'claro'} ocupado={a.ocupado}>{base ? 'Marcar o começo' : 'Fazer a conta'}</Botao><Erro>{a.erro}</Erro></form>}
+      : troca ? <><div className="caixa atencao" ref={mostrarAviso}>{anotadaHoje ? <p>A última leitura é de hoje. Agora escreva o número que aparece no medidor novo.</p>
+        : <><p>Se der, primeiro anote o número final do medidor velho e toque em <b>Fazer a conta</b>. Só depois marque o novo.</p><Botao tipo="claro" onClick={() => trocar(false)}>Anotar o medidor velho primeiro</Botao></>}</div>
+        <Campo rotulo="Número do medidor novo" inputMode="numeric" value={n} onChange={(e) => setN(e.target.value.replace(/\D/g, ''))} />
+        <Confirmar tipo="" botao="Marcar o medidor novo" pergunta={`Começar a contar do medidor novo${n && `, em ${n}`}?`} sim="Sim, marcar" acao={async () => { await enviar({ inicial: true }); await feito(); }}>
+          <p>{anotadaHoje ? 'A leitura de hoje continua valendo.' : `A luz usada desde a última leitura (${dataBR(u.data)}) não será cobrada.`}</p></Confirmar></>
+      : <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { if (!u) { await enviar({ inicial: true }); await feito(); } else setConta(await enviar({ simular: true })); }); }}>
+        <Campo rotulo="Número no medidor hoje" inputMode="numeric" value={n} onChange={(e) => setN(e.target.value.replace(/\D/g, ''))} />
+        <Botao type="submit" tipo={l.ler ? '' : 'claro'} ocupado={a.ocupado}>{!u ? 'Marcar o começo' : 'Fazer a conta'}</Botao><Erro>{a.erro}</Erro></form>}
     {u && !conta && <details><summary>Corrigir ou trocar medidor</summary>
       <Confirmar tipo="claro" botao="Apagar a última leitura" pergunta="Apagar? A conta de luz dela também some." sim="Sim, apagar" acao={async () => { await api(`/locacoes/${l.id}/leitura/desfazer`, { corpo: {} }); await feito(); }} />
-      <Botao tipo="claro" onClick={() => setTroca(!troca)}>{troca ? 'Não troquei o medidor' : 'O medidor foi trocado'}</Botao></details>}
+      <Botao tipo="claro" onClick={() => trocar(!troca)}>{troca ? 'Não troquei o medidor' : 'O medidor foi trocado'}</Botao></details>}
   </div>;
 }
 
