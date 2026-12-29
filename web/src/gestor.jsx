@@ -86,7 +86,7 @@ function FormUnidade({ u, recarregar }) {
   return <Tela titulo={u ? u.nome : 'Nova kitnet ou box'} voltar="#/unidades">
     {u && <><Foto id={u.foto_id} tipo={u.tipo} /><Enviar tipo="claro" aceita="image/*" caminho={`/unidades/${u.id}/foto`} aoEnviar={recarregar}>{u.foto_id ? 'Trocar a foto' : 'Colocar uma foto'}</Enviar></>}
     <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => {
-      const corpo = { ...f, valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao || '0'), cota_kwh: String(f.cota).trim() === '' ? null : Number(f.cota) };
+      const corpo = { ...f, valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao || '0'), cota_kwh: f.cota };
       const x = await api(u ? `/unidades/${u.id}` : '/unidades', { metodo: u ? 'PUT' : 'POST', corpo });
       ir(u ? '#/unidades' : `#/editar/${x.id}`);
     }); }}>
@@ -257,14 +257,14 @@ export function Relatorio() {
 export function Dados({ modelos }) {
   const [d, r, erro] = useDados('/ajustes');
   if (!d) return <Tela voltar="#/mais"><Carregando erro={erro} tentar={r} /></Tela>;
-  return modelos ? <Form d={d} titulo="Texto dos contratos" linhas={18} campos={[['modelo_kitnet', 'Contrato de kitnet', 'Os pedaços entre {{ }} são trocados sozinhos. Não apague.'], ['modelo_box', 'Contrato de box', '']]} />
-    : <Form d={d} titulo="Meus dados e Pix" campos={[['nome', 'Seu nome completo', 'Aparece no contrato e no Pix.'], ['documento', 'Seu CPF ou CNPJ', ''], ['whatsapp', 'Seu WhatsApp com DDD', 'Os inquilinos falam com você por ele.'], ['pix_chave', 'Sua chave Pix', 'CPF ou CNPJ só com números, e-mail, chave aleatória, ou celular com +55 na frente.'], ['cidade', 'Sua cidade', ''], ['luz_preco', 'Preço de cada kWh a mais (R$)', 'Para cobrar a luz que passar da cota. Exemplo: 0,95. Veja o valor na conta da distribuidora.']]} />;
+  return modelos ? <Form d={d} titulo="Texto dos contratos" linhas={18} campos={[['modelo_kitnet', 'Contrato de kitnet', 'Os pedaços entre {{ }} são trocados sozinhos. Não apague esses pedaços. Para voltar ao texto original do app, deixe o campo vazio e salve.'], ['modelo_box', 'Contrato de box', 'Aqui também: campo vazio volta ao texto original quando você salva.']]} />
+    : <Form d={d} titulo="Meus dados e Pix" campos={[['nome', 'Seu nome completo', 'Aparece no contrato e no Pix.'], ['documento', 'Seu CPF ou CNPJ', ''], ['whatsapp', 'Seu WhatsApp com DDD', 'Os inquilinos falam com você por ele.'], ['pix_chave', 'Sua chave Pix', 'CPF, CNPJ, e-mail, chave aleatória ou celular. Se for celular, comece com +55 e o DDD.'], ['cidade', 'Sua cidade', ''], ['luz_preco', 'Preço de cada kWh a mais (R$)', 'Para cobrar a luz que passar da cota. Exemplo: 0,95. Veja o valor na conta da distribuidora.']]} />;
 }
 function Form({ d, titulo, campos, linhas }) {
   const [f, setF] = useState(d);
   const [ok, setOk] = useState(false);
   const a = useAcao();
-  return <Tela titulo={titulo} voltar="#/mais"><form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { await api('/ajustes', { metodo: 'PUT', corpo: Object.fromEntries(campos.map(([k]) => [k, f[k]])) }); setOk(true); }); }}>
+  return <Tela titulo={titulo} voltar="#/mais"><form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { setF(await api('/ajustes', { metodo: 'PUT', corpo: Object.fromEntries(campos.map(([k]) => [k, f[k]])) })); setOk(true); }); }}>
     {campos.map(([k, rotulo, ajuda]) => <Campo key={k} erro={a.erroDe(k)} rotulo={rotulo} ajuda={ajuda} linhas={linhas} value={f[k]} onChange={(e) => { setOk(false); setF({ ...f, [k]: e.target.value }); }} />)}
     <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao>{ok && <p className="bom">Salvo.</p>}<Erro>{a.erroGeral}</Erro></form></Tela>;
 }

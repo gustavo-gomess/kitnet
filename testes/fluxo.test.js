@@ -76,7 +76,7 @@ test('do anúncio ao fim do aluguel', async () => {
   const inicio = somaMeses(somaDias(hoje(), -3), -1); // um aluguel vencido há 3 dias
   const termos = { inicio, meses: 6, valor_centavos: 80000, caucao_centavos: 80000, multa_centavos: 80000 };
   assert.equal((await gestor('POST', `/locacoes/${l.id}/aprovar`, termos)).status, 400, 'precisa dos dados do dono');
-  await gestor('PUT', '/ajustes', { nome: 'João Ação', documento: '1', whatsapp: '11900000001', pix_chave: 'a@b.c', cidade: 'São Paulo' });
+  await gestor('PUT', '/ajustes', { nome: 'João Ação', documento: '529.982.247-25', whatsapp: '11900000001', pix_chave: 'a@b.c', cidade: 'São Paulo' });
   assert.equal((await gestor('POST', `/locacoes/${l.id}/aprovar`, termos)).status, 200);
   const contrato = (await ana('GET', `/locacoes/${l.id}`)).j.contrato_id;
   assert.equal((await ana('GET', `/arquivos/${contrato}`)).t.subarray(0, 5).toString(), '%PDF-');
@@ -136,6 +136,49 @@ test('senha: bloqueia depois de 5 erros e o gestor cria outra', async () => {
   const { senha } = (await gestor('POST', `/locacoes/${lista.find((l) => l.inquilino === 'Beto Teste').id}/senha`, {})).j;
   assert.equal((await beto('GET', '/locacoes')).status, 401, 'as entradas antigas caem');
   assert.equal((await beto('POST', '/entrar', { celular: '11922222222', senha })).status, 200);
+});
+
+test('cadastros do gestor: confere antes de gravar', async () => {
+  const salvar = (x) => gestor('PUT', '/ajustes', x);
+  const antes = (await gestor('GET', '/ajustes')).j;
+  for (const [campo, ruins] of Object.entries({
+    nome: ['', '  '], documento: ['', '123', 'abc', '52998224724'], whatsapp: ['abc', '123', '+1 11 90000-0001 22'],
+    pix_chave: ['abc', '1133334444', '12345678901', 'a@b', '+55 11 3333-4444', 'CPF 52998224725'], luz_preco: ['95', '10', '0', 'R$'],
+  })) for (const v of ruins) {
+    const r = await salvar({ cidade: 'Não Grava', [campo]: v });
+    assert.deepEqual([r.status, r.j.campo], [400, campo], `${campo}: "${v}"`);
+  }
+  // o nome vem antes do erro e mesmo assim não é gravado
+  assert.equal((await salvar({ nome: 'Pela Metade', luz_preco: 'abc' })).status, 400);
+  assert.deepEqual((await gestor('GET', '/ajustes')).j, antes);
+
+  for (const [campo, v, certo] of [
+    ['documento', '11144477735', '111.444.777-35'], ['documento', '11222333000181', '11.222.333/0001-81'],
+    ['whatsapp', '+55 11 90000-0001', '11900000001'], ['whatsapp', '(55) 90000-0001', '55900000001'],
+    ['pix_chave', '529.982.247-25', '52998224725'], ['pix_chave', '11.222.333/0001-81', '11222333000181'],
+    ['pix_chave', '(11) 90000-0001', '+5511900000001'], ['pix_chave', '+5511900000001', '+5511900000001'],
+    ['pix_chave', '123E4567-e89b-12d3-a456-426614174000', '123e4567-e89b-12d3-a456-426614174000'], ['pix_chave', 'Dono@Exemplo.com.br', 'dono@exemplo.com.br'],
+    ['luz_preco', 'R$ 0,95', '0.95'], ['luz_preco', '9,99', '9.99'], ['luz_preco', '', ''],
+    ['modelo_box', 'Outro texto', 'Outro texto'], ['modelo_box', ' ', antes.modelo_box],
+  ]) assert.equal((await salvar({ [campo]: v })).j[campo], certo, `${campo}: "${v}"`);
+  await salvar(antes);
+
+  const box = { tipo: 'box', nome: 'Box Único', valor_centavos: 30000, caucao_centavos: 0 };
+  for (const cota_kwh of ['120 kWh', '100,5', 100.5, 'NaN', -1]) assert.equal((await gestor('POST', '/unidades', { ...box, cota_kwh })).status, 400, `cota ${cota_kwh}`);
+  const u = (await gestor('POST', '/unidades', { ...box, cota_kwh: '120' })).j;
+  assert.equal(u.cota_kwh, 120);
+  assert.equal((await gestor('POST', '/unidades', { ...box, nome: 'BOX ÚNICO' })).status, 409, 'nome repetido');
+  const mudar = (x) => gestor('PUT', `/unidades/${u.id}`, { ...box, cota_kwh: '', ...x });
+  assert.equal((await mudar({ nome: 'k1' })).status, 409, 'nome repetido ao editar');
+  assert.equal((await mudar({})).j.cota_kwh, null, 'vazio não cobra luz');
+
+  const l = (await beto('POST', '/locacoes', { unidade_id: u.id })).j;
+  for (const d of ['frente', 'verso']) await beto('PUT', `/locacoes/${l.id}/documentos/${d}`, JPG);
+  assert.equal((await beto('POST', `/locacoes/${l.id}/enviar`, {})).status, 200);
+  assert.equal((await mudar({ tipo: 'kitnet' })).status, 409, 'não troca o tipo com pedido aberto');
+  assert.equal((await mudar({ descricao: 'Pintado' })).status, 200, 'o resto pode mudar');
+  await gestor('POST', `/locacoes/${l.id}/cancelar`, {});
+  assert.equal((await mudar({ tipo: 'kitnet' })).status, 200);
 });
 
 test('Asaas: cria boleto uma vez, avisa 5 dias antes e dá baixa sozinho', async () => {

@@ -76,7 +76,7 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - Cada kitnet com cota de luz tem um medidor próprio. Sem ele não dá para saber quem usou o quê.
 - Água não é cobrada à parte.
 - A cláusula de luz separa essa despesa do aluguel. Peça para o advogado conferir junto com as regras de energia solar (Lei 14.300).
-- Os textos dos contratos são **modelos**. Um advogado precisa revisar antes do uso. Dá para mudar em Mais > Texto dos contratos.
+- Os textos dos contratos são **modelos**. Um advogado precisa revisar antes do uso. Dá para mudar em Mais > Texto dos contratos. Um campo salvo vazio volta ao modelo.
 
 ## Pagamentos
 

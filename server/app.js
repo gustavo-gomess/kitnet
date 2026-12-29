@@ -138,17 +138,25 @@ export function criarApp(db) {
     const valor = centavos(b.valor_centavos, 'aluguel', 1);
     const caucao = centavos(b.caucao_centavos, 'caução');
     exige(b.tipo !== 'kitnet' || caucao <= valor * 3, 'Na kitnet, o caução pode ser de no máximo 3 aluguéis.');
-    const cota = b.cota_kwh ?? null;
-    exige(cota === null || (Number.isInteger(cota) && cota >= 0 && cota <= 100000), 'Confira a luz incluída. Escreva só o número de kWh.');
+    const luz = String(b.cota_kwh ?? '').trim();
+    exige(/^\d{0,5}$/.test(luz), 'Confira a luz incluída. Escreva só o número inteiro de kWh, sem letras nem vírgula. Exemplo: 100.');
+    const cota = luz === '' ? null : Number(luz);
     return [b.tipo, nome, texto(b.descricao), valor, caucao, Boolean(b.oculta), cota];
   };
+  const nomeLivre = (lista, nome, id) => exige(!lista.some((u) => u.id !== id && u.nome.toLowerCase() === nome.toLowerCase()), `Já existe uma unidade chamada "${nome}". Escolha outro nome.`, 409);
   app.post('/api/unidades', gestor, async (req, res) => {
-    res.json((await q('insert into unidades (tipo,nome,descricao,valor_centavos,caucao_centavos,oculta,cota_kwh) values ($1,$2,$3,$4,$5,$6,$7) returning *', dadosUnidade(req.body)))[0]);
+    const dados = dadosUnidade(req.body);
+    nomeLivre(await q('select id, nome from unidades'), dados[1]);
+    res.json((await q('insert into unidades (tipo,nome,descricao,valor_centavos,caucao_centavos,oculta,cota_kwh) values ($1,$2,$3,$4,$5,$6,$7) returning *', dados))[0]);
   });
   app.put('/api/unidades/:id', gestor, async (req, res) => {
-    const [u] = await q('update unidades set tipo=$1,nome=$2,descricao=$3,valor_centavos=$4,caucao_centavos=$5,oculta=$6,cota_kwh=$7 where id=$8 returning *', [...dadosUnidade(req.body), req.params.id]);
-    exige(u, 'Unidade não encontrada.', 404);
-    res.json(u);
+    const dados = dadosUnidade(req.body);
+    const lista = await q(SQL_UNIDADE);
+    const atual = lista.find((u) => u.id === Number(req.params.id));
+    exige(atual, 'Unidade não encontrada.', 404);
+    nomeLivre(lista, dados[1], atual.id);
+    exige(atual.livre || atual.tipo === dados[0], 'Não dá para trocar entre kitnet e box agora: esta unidade tem um aluguel ou pedido em andamento. Troque depois que ele terminar.', 409);
+    res.json((await q('update unidades set tipo=$1,nome=$2,descricao=$3,valor_centavos=$4,caucao_centavos=$5,oculta=$6,cota_kwh=$7 where id=$8 returning *', [...dados, atual.id]))[0]);
   });
   app.put('/api/unidades/:id/foto', gestor, corpoArquivo[1], async (req, res) => {
     temArquivo(req);
@@ -584,15 +592,37 @@ export function criarApp(db) {
     res.json({ senha });
   });
   app.get('/api/ajustes', gestor, async (_req, res) => res.json(await lerAjustes()));
+  const sem55 = (n) => (/^55\d{10,11}$/.test(n) ? n.slice(2) : n);
+  // Devolve a chave Pix do jeito que o banco espera, ou null se não parece uma chave.
+  function chavePix(v) {
+    const m = v.toLowerCase();
+    if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(m)) return m;
+    if (/^[!-?a-~]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(m) && m.length <= 77) return m;
+    if (!/^[\d\s().+/-]+$/.test(v)) return null;
+    const n = numeros(v);
+    if (calc.cpfValido(n) || n.length === 14) return n; // 11 números podem ser CPF ou celular: CPF válido vem primeiro
+    return /^[1-9]{2}9\d{8}$/.test(sem55(n)) ? `+55${sem55(n)}` : null;
+  }
   app.put('/api/ajustes', gestor, async (req, res) => {
+    const antes = await lerAjustes();
+    const novos = [];
+    // Confere tudo antes de gravar, para um erro no meio não salvar pela metade.
     for (const k of Object.keys(AJUSTES)) {
       if (typeof req.body[k] !== 'string') continue;
       let v = req.body[k].trim().slice(0, 20000);
-      if (k === 'whatsapp') { v = numeros(v); exige(!v || /^\d{10,11}$/.test(v), 'Confira o WhatsApp. Escreva o DDD e o número.'); }
-      if (k === 'luz_preco') { v = v.replace(',', '.'); exige(!v || (/^\d{1,2}(\.\d{1,4})?$/.test(v) && Number(v) > 0), 'Confira o preço do kWh. Exemplo: 0,95.', 400, 'luz_preco'); }
-      if (k === 'pix_chave') exige(v.length <= 77 && !/\s/.test(v), 'Confira a chave Pix. Ela não tem espaços.');
-      await q('insert into ajustes values ($1,$2) on conflict (chave) do update set valor=excluded.valor', [k, v]);
+      if (k === 'nome') exige(v || !antes.nome, 'Escreva seu nome completo. Ele aparece no contrato.', 400, k);
+      if (k === 'documento') {
+        const n = numeros(v);
+        exige(v ? calc.cpfValido(n) || n.length === 14 : !antes.documento, 'Confira o CPF ou CNPJ. O CPF tem 11 números e o CNPJ tem 14.', 400, k);
+        v = n.length === 14 ? n.replace(/(..)(...)(...)(....)(..)/, '$1.$2.$3/$4-$5') : n.replace(/(...)(...)(...)(..)/, '$1.$2.$3-$4'); // sai assim no contrato
+      }
+      if (k === 'whatsapp' && v) { v = sem55(numeros(v)); exige(/^\d{10,11}$/.test(v), 'Confira o WhatsApp. Escreva o DDD e o número. Exemplo: 11 90000-0001.', 400, k); }
+      if (k === 'luz_preco' && v) { v = v.replace(/^R\$\s*/i, '').replace(',', '.'); exige(/^\d(\.\d{1,4})?$/.test(v) && Number(v) > 0, 'Confira o preço de cada kWh. Ele precisa ser menor que R$ 10. Exemplo: 0,95.', 400, k); }
+      if (k === 'pix_chave' && v) { v = chavePix(v); exige(v, 'Confira a chave Pix. Pode ser CPF, CNPJ, e-mail, chave aleatória ou celular com DDD. Exemplo de celular: +55 11 90000-0001.', 400, k); }
+      if (k.startsWith('modelo_')) v ||= AJUSTES[k]; // vazio volta ao texto original do app
+      novos.push([k, v]);
     }
+    await tx(async (fn) => { for (const par of novos) await fn('insert into ajustes values ($1,$2) on conflict (chave) do update set valor=excluded.valor', par); });
     res.json(await lerAjustes());
   });
 
