@@ -1,13 +1,16 @@
 import { mesesDeAluguel, somaDias, somaMeses } from '../../server/calculos.js';
 import { useEffect, useState } from 'react';
 import { valorHoje } from '../../server/calculos.js';
-import { api, centavos, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, Tela, ir, useAcao, useDados } from './ui.jsx';
+import { api, centavos, maisNovaPrimeiro, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
+import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Renovacoes, Tela, esquecer, trocarPor, useAcao, useDados, usePergunta, useRascunho, voltarPara } from './ui.jsx';
 import { CampoSenha } from './publico.jsx';
 
 const Valor = (p) => <Campo inputMode="decimal" {...p} />;
-const SITUACAO = { analise: 'Pedido novo: ver documentos', assinar: 'Esperando a pessoa assinar', conferir: 'Contrato assinado: conferir', ativa: 'Alugado', recusada: 'Não aprovado', encerrada: 'Encerrado' };
-const quando = (c) => c.faltam < 0 ? `atrasado há ${-c.faltam} ${c.faltam === -1 ? 'dia' : 'dias'}` : c.faltam === 0 ? 'vence hoje' : `vence em ${c.faltam} ${c.faltam === 1 ? 'dia' : 'dias'}`;
+const SITUACAO = { documentos: 'A pessoa ainda está enviando os documentos', analise: 'Pedido novo: ver documentos', assinar: 'Esperando a pessoa assinar', conferir: 'Contrato assinado: conferir', ativa: 'Alugado', recusada: 'Não aprovado', encerrada: 'Encerrado' };
+// O motivo é escrito para o inquilino ("Você desistiu"). Para o gestor, quem desistiu foi a pessoa.
+const desistiu = (l) => l.situacao === 'recusada' && l.motivo?.startsWith('Você desistiu');
+const nomeSituacao = (l) => desistiu(l) ? 'A pessoa desistiu' : SITUACAO[l.situacao];
+const quando = (c) => c.faltam < 0 ? `atrasado há ${-c.faltam} ${c.faltam === -1 ? 'dia' : 'dias'}${c.valor_hoje > c.valor_centavos ? ` (${reais(c.valor_centavos)} mais multa e juros)` : ''}` : c.faltam === 0 ? 'vence hoje' : `vence em ${c.faltam} ${c.faltam === 1 ? 'dia' : 'dias'}`;
 const recado = (c) => `Oi, ${c.nome.split(' ')[0]}! ${c.nao_caiu_em ? 'Não achei este pagamento no meu banco. Se já pagou, me mande o comprovante. ' : ''}${c.descricao} (${c.unidade}), ${reais(c.valor_hoje)}, ${c.faltam < 0 ? `venceu em ${dataBR(c.vencimento)}` : c.faltam === 0 ? 'vence hoje' : `vence em ${dataBR(c.vencimento)}`}. Você pode pagar pelo app: ${location.origin}`;
 
 function Receber({ c, feito }) {
@@ -23,7 +26,7 @@ function Receber({ c, feito }) {
   return <Confirmar tipo={c.informada_em ? '' : 'claro'} botao="Recebi o pagamento" pergunta="Confira no banco. O valor é este?" sim={falta > 0 ? `Sim, recebi ${reais(centavos(valor))}` : 'Sim, recebi'}
     acao={async () => { await api(`/cobrancas/${c.id}/receber`, { corpo: { valor_centavos: centavos(valor), data, forma, cobrar_falta: falta > 0 && cobrar } }); await feito(); }}>
     <Campo rotulo="Dia do pagamento" ajuda="Use o dia que aparece no banco." type="date" max={hoje()} value={data} onChange={(e) => setDia(e.target.value)} />
-    <p>Cobrado: <b>{reais(cobrado)}</b></p>
+    <p>Cobrado: <b>{reais(cobrado)}</b>{cobrado > c.valor_centavos && ` (${reais(c.valor_centavos)} mais multa e juros)`}</p>
     <Valor rotulo="Valor recebido (R$)" value={valor} onChange={(e) => setDigitado(e.target.value)} />
     {falta === 0 && <p className="bom">Igual ao que foi cobrado.</p>}
     {falta < 0 && <p className="caixa atencao">Veio {reais(-falta)} a mais. Combine com a pessoa se devolve.</p>}
@@ -43,12 +46,14 @@ export function Painel({ eu }) {
   const esperando = d.pedidos.filter((p) => p.situacao !== 'assinar');
   const cobrar = d.cobrancas.filter((c) => c.faltam <= 5 || c.informada_em);
   const chamados = d.reclamacoes.filter((r) => r.situacao !== 'resolvida');
-  const nada = !d.luz && !esperando.length && !cobrar.length && !chamados.length;
+  const nada = !d.luz && !d.renovar.length && !d.devolver.length && !esperando.length && !cobrar.length && !chamados.length;
   return <Tela titulo={`Olá, ${eu.nome.split(' ')[0]}`}>
     {aj && !(aj.nome && aj.documento && aj.pix_chave && aj.whatsapp) && <div className="caixa atencao"><b>Falta completar seus dados</b><p>Nome, CPF, WhatsApp e chave Pix são usados no contrato e nos pagamentos.</p><a className="botao" href="#/dados">Completar agora</a></div>}
     <div className="numeros"><div><small>Recebido neste mês</small><b>{reais(d.recebido)}</b></div><div className={d.atrasado ? 'ruim' : ''}><small>Atrasado</small><b>{reais(d.atrasado)}</b></div></div>
     {nada && <p className="bom">Tudo em dia. Nada para resolver agora.</p>}
     {esperando.length > 0 && <><h2>Pedidos para resolver</h2>{esperando.map((p) => <a key={p.id} className="cartao toque" href={`#/locacao/${p.id}`}><b>{p.inquilino}</b><p>{p.unidade}</p><small className="selo aberta">{SITUACAO[p.situacao]}</small></a>)}</>}
+    {d.renovar.length > 0 && <><h2>Contratos no fim do prazo</h2>{d.renovar.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>{l.inquilino}</b><p>{l.unidade}. {l.fim < hoje() ? 'Terminou' : 'Termina'} em {dataBR(l.fim)}</p><small className={`selo ${l.renovacao === 'conferir' || (!l.renovacao && l.quer_renovar === 'sim') ? 'aberta' : 'andamento'}`}>{l.renovacao ? { assinar: 'Renovação enviada: esperando a pessoa assinar', conferir: 'Renovação assinada: conferir' }[l.renovacao] : { sim: 'Quer renovar: mandar o contrato', nao: 'Vai sair: combinar o dia' }[l.quer_renovar] ?? 'Ainda não respondeu se quer renovar'}</small></a>)}</>}
+    {d.devolver.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>Devolver {reais(l.saldo_saida_centavos)} para {l.inquilino}</b><p>{l.unidade}. Saiu em {dataBR(l.encerrada_em)}. Já devolveu? Toque para marcar.</p></a>)}
     {d.luz > 0 && <a className="cartao toque" href="#/luz"><b>Hora de ler a luz</b><p>{d.luz === 1 ? '1 medidor para anotar' : `${d.luz} medidores para anotar`}. Toque para começar.</p></a>}
     {cobrar.length > 0 && <><h2>Pagamentos</h2>{cobrar.map((c) => <div key={c.id} className="cartao"><b>{c.nome}</b><p>{c.unidade}: {c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p>
       {c.informada_em ? <DisseQuePagou />
@@ -59,13 +64,13 @@ export function Painel({ eu }) {
 }
 
 function Chamado({ r, feito }) {
-  const [resposta, setResposta] = useState(r.resposta ?? '');
+  const [resposta, setResposta] = useRascunho(`resposta-${r.id}`, r.resposta ?? '');
   const a = useAcao();
-  const salvar = async (situacao) => { await api(`/reclamacoes/${r.id}`, { metodo: 'PUT', corpo: { situacao, resposta } }); await feito(); };
+  const salvar = async (situacao) => { await api(`/reclamacoes/${r.id}`, { metodo: 'PUT', corpo: { situacao, resposta } }); esquecer(`resposta-${r.id}`); await feito(); };
   const enviada = r.resposta && resposta.trim() === r.resposta;
   return <div className="cartao"><small className={`selo ${r.situacao}`}>{{ aberta: 'Novo', andamento: 'Resolvendo', resolvida: 'Resolvido' }[r.situacao]}</small>
     <p><b>{r.assunto}</b></p><p>{r.descricao}</p><p className="miudo">{r.nome}, {r.unidade}</p>
-    {r.foto_id && <a href={`/api/arquivos/${r.foto_id}`} target="_blank" rel="noreferrer"><img className="previa" src={`/api/arquivos/${r.foto_id}`} alt="Foto do problema" /></a>}
+    {r.foto_id && <a href={`#/arquivo/${r.foto_id}/problema`}><img className="previa" src={`/api/arquivos/${r.foto_id}`} alt="Foto do problema" /></a>}
     {r.situacao !== 'resolvida' ? <><Campo rotulo="Resposta para a pessoa" linhas={2} placeholder="Exemplo: vou aí amanhã de manhã" maxLength={1000} value={resposta} erro={a.erroDe('resposta')} onChange={(e) => setResposta(e.target.value)} />
       {enviada && <p className="bom" role="status">Resposta enviada.</p>}
       <Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(() => salvar('andamento'))}>Responder</Botao>
@@ -80,31 +85,39 @@ export function Chamados() {
   return <Tela titulo="Problemas avisados" voltar="#/mais">{!d ? <Carregando erro={erro} tentar={r} /> : d.reclamacoes.length ? d.reclamacoes.map((x) => <Chamado key={`${x.id}${x.situacao}`} r={x} feito={r} />) : <p>Ninguém avisou problema ainda.</p>}</Tela>;
 }
 
+// Quem está na unidade agora: aluguel ou pedido em andamento.
+const noLugar = (locacoes, u) => locacoes?.find((l) => l.unidade_id === u.id && !['recusada', 'encerrada'].includes(l.situacao));
+const ocupada = (l) => !l ? 'Ocupada' : l.situacao === 'ativa' ? `Alugada para ${l.inquilino}` : `Pedido de ${l.inquilino}`;
 export function Unidades() {
   const [d, r, erro] = useDados('/unidades');
+  const [locacoes] = useDados('/locacoes');
   if (!d) return <Tela titulo="Kitnets e boxes"><Carregando erro={erro} tentar={r} /></Tela>;
-  return <Tela titulo="Kitnets e boxes"><a className="botao" href="#/editar/nova">Cadastrar kitnet ou box</a>
-    {['kitnet', 'box'].map((t) => { const l = d.filter((u) => u.tipo === t); return l.length > 0 && <div key={t}><h2>{t === 'kitnet' ? 'Kitnets' : 'Boxes'}</h2><ul className="lista">{l.map((u) => <li key={u.id}><a href={`#/editar/${u.id}`}><span>{u.nome}<small>{u.oculta ? 'Escondida' : u.livre ? 'Livre' : 'Ocupada'}</small></span><b>{reais(u.valor_centavos)}</b></a></li>)}</ul></div>; })}
+  return <Tela titulo="Kitnets e boxes"><a className="botao" href="#/editar/nova">Cadastrar kitnet ou box</a>{!d.length && <p>Nenhuma kitnet ou box ainda. Cadastre a primeira para ela aparecer para os interessados.</p>}
+    {['kitnet', 'box'].map((t) => { const l = d.filter((u) => u.tipo === t); return l.length > 0 && <div key={t}><h2>{t === 'kitnet' ? 'Kitnets' : 'Boxes'}</h2><ul className="lista">{l.map((u) => <li key={u.id}><a href={`#/editar/${u.id}`}><span>{u.nome}<small>{!u.livre ? ocupada(noLugar(locacoes, u)) : u.oculta ? 'Escondida' : 'Livre'}</small></span><b>{reais(u.valor_centavos)}</b></a></li>)}</ul></div>; })}
   </Tela>;
 }
 
-export function EditarUnidade({ id }) {
+export function EditarUnidade({ id, nova }) {
   const [d, r, erro] = useDados('/unidades');
   if (!d) return <Tela voltar="#/unidades"><Carregando erro={erro} tentar={r} /></Tela>;
   const u = d.find((x) => x.id === Number(id));
-  if (!u && id !== 'nova') return <Tela titulo="Não encontrei" voltar="#/unidades" />;
-  return <FormUnidade key={id} u={u} recarregar={r} />;
+  if (!u && id !== 'nova') return <Tela titulo="Não encontrei" voltar="#/unidades"><p>Essa unidade não existe no app.</p><a className="botao" href="#/unidades">Ver kitnets e boxes</a></Tela>;
+  return <FormUnidade key={id} u={u} nova={nova} recarregar={r} />;
 }
-function FormUnidade({ u, recarregar }) {
+function FormUnidade({ u, nova, recarregar }) {
   const [f, setF] = useState({ tipo: u?.tipo ?? 'kitnet', nome: u?.nome ?? '', descricao: u?.descricao ?? '', valor: u ? semCentavos(u.valor_centavos) : '', caucao: u ? semCentavos(u.caucao_centavos) : '', oculta: u?.oculta ?? false, cota: u?.cota_kwh ?? '' });
+  const [locacoes] = useDados('/locacoes');
+  const l = u && noLugar(locacoes, u);
   const a = useAcao();
   const c = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   return <Tela titulo={u ? u.nome : 'Nova kitnet ou box'} voltar="#/unidades">
+    {nova && <p className="bom">Salva. Agora coloque uma foto, se quiser.</p>}
+    {l && <><p>{ocupada(l)}.</p><a className="botao claro" href={`#/locacao/${l.id}`}>{l.situacao === 'ativa' ? 'Ver o aluguel' : 'Ver o pedido'}</a></>}
     {u && <><Foto id={u.foto_id} tipo={u.tipo} /><Enviar tipo="claro" aceita="image/*" caminho={`/unidades/${u.id}/foto`} aoEnviar={recarregar}>{u.foto_id ? 'Trocar a foto' : 'Colocar uma foto'}</Enviar></>}
     <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => {
       const corpo = { ...f, valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao || '0'), cota_kwh: f.cota };
       const x = await api(u ? `/unidades/${u.id}` : '/unidades', { metodo: u ? 'PUT' : 'POST', corpo });
-      ir(u ? '#/unidades' : `#/editar/${x.id}`);
+      if (u) voltarPara('#/unidades'); else trocarPor(`#/editar/${x.id}/salva`);
     }); }}>
       <div className="duas" role="radiogroup" aria-label="Tipo">{['kitnet', 'box'].map((t) => <button type="button" role="radio" aria-checked={f.tipo === t} key={t} className={f.tipo === t ? 'ativo' : ''} onClick={() => setF({ ...f, tipo: t })}>{t === 'kitnet' ? 'Kitnet' : 'Box'}</button>)}</div>
       <Campo rotulo="Nome" placeholder="Exemplo: Kitnet 1" {...c('nome')} />
@@ -121,9 +134,9 @@ function FormUnidade({ u, recarregar }) {
 export function Locacoes() {
   const [d, r, erro] = useDados('/locacoes');
   if (!d) return <Tela titulo="Aluguéis"><Carregando erro={erro} tentar={r} /></Tela>;
-  const grupo = (t, l) => l.length > 0 && <><h2>{t}</h2><ul className="lista">{l.map((x) => <li key={x.id}><a href={`#/locacao/${x.id}`}><span>{x.inquilino}<small>{x.unidade}. {SITUACAO[x.situacao]}</small></span><b>›</b></a></li>)}</ul></>;
+  const grupo = (t, l, junto) => l.length > 0 && <><h2>{t}</h2><ul className="lista">{l.map((x) => <li key={x.id}><a href={`#/locacao/${x.id}`}><span>{x.inquilino}<small>{x.unidade}{!junto && `. ${nomeSituacao(x)}`}</small></span><b>›</b></a></li>)}</ul></>;
   return <Tela titulo="Aluguéis">{!d.length && <p>Nenhum pedido ainda. Mande o endereço do app para os interessados.</p>}
-    {grupo('Pedidos', d.filter((x) => ['analise', 'assinar', 'conferir'].includes(x.situacao)))}{grupo('Alugados', d.filter((x) => x.situacao === 'ativa'))}{grupo('Antigos', d.filter((x) => ['recusada', 'encerrada'].includes(x.situacao)))}</Tela>;
+    {grupo('Pedidos', d.filter((x) => ['analise', 'assinar', 'conferir'].includes(x.situacao)))}{grupo('Alugados', d.filter((x) => x.situacao === 'ativa'), true)}{grupo('Antigos', d.filter((x) => ['recusada', 'encerrada'].includes(x.situacao)))}</Tela>;
 }
 
 // Contrato com início antigo (quem já mora lá) nasce com aluguéis vencidos. Avisa antes de criar.
@@ -137,19 +150,19 @@ export function Locacao({ id }) {
   if (!l) return <Tela voltar="#/locacoes"><Carregando erro={erro} tentar={r} /></Tela>;
   const post = (c, corpo = {}) => api(`/locacoes/${id}/${c}`, { corpo }).then(r);
   return <Tela titulo={l.inquilino} voltar="#/locacoes">
-    <p><b>{l.unidade}</b>. {SITUACAO[l.situacao]}.</p><p className="miudo">CPF {cpfBR(l.cpf ?? '')}</p>
+    <p><b>{l.unidade}</b>. {nomeSituacao(l)}.</p>{l.cpf && <p className="miudo">CPF {cpfBR(l.cpf)}</p>}
     <a className="botao zap" target="_blank" rel="noreferrer" href={zap(l.celular, `Oi, ${l.inquilino.split(' ')[0]}!`)}>WhatsApp {foneBR(l.celular)}</a>
-    {l.situacao === 'recusada' && <p className="caixa">{l.motivo}</p>}
+    {l.situacao === 'recusada' && !desistiu(l) && l.motivo && <p className="caixa">Motivo: {l.motivo}</p>}
     {l.situacao === 'analise' && <Aprovar l={l} feito={r} />}
     {l.situacao === 'assinar' && <><div className="caixa">{l.motivo ? <><p>Você pediu para assinar de novo. Avise a pessoa.</p><p>Motivo: {l.motivo}</p></> : <p>O contrato já está no app da pessoa. Avise que ela pode assinar.</p>}</div>
       <a className="botao zap" target="_blank" rel="noreferrer" href={zap(l.celular, `Oi, ${l.inquilino.split(' ')[0]}! ${l.motivo ? `Você precisa assinar o contrato (${l.unidade}) de novo. Motivo: ${l.motivo}\nEntre no app para assinar` : `Seu pedido (${l.unidade}) foi aprovado. Entre no app para assinar o contrato`}: ${location.origin}`)}>{l.motivo ? 'Avisar para assinar de novo' : 'Avisar que foi aprovado'}</a>
-      <a className="botao claro" href={`/api/arquivos/${l.contrato_id}`} target="_blank" rel="noreferrer">Ver o contrato</a>
+      <a className="botao claro" href={`#/lercontrato/${id}`}>Ler o contrato</a>
       <details><summary>A pessoa assinou no papel</summary><p>Tire uma foto do contrato assinado, ou envie o PDF.</p><Enviar caminho={`/locacoes/${id}/assinado`} aoEnviar={r}>Enviar contrato assinado</Enviar></details>
       <details><summary>Mudar valor, prazo ou data</summary><Aprovar l={l} feito={r} /></details></>}
-    {l.situacao === 'conferir' && <><h2>Confira o contrato</h2><ol><li>Baixe o contrato assinado pela pessoa.</li><li>Confira a assinatura no site do governo.</li><li>Assine você também no Gov.br e envie aqui.</li><li>Toque em <b>Começar o aluguel</b>.</li></ol>
-      <a className="botao claro" href={`/api/arquivos/${l.assinado_id}?baixar=1`} download>1. Baixar contrato assinado</a><a className="botao claro" href="https://validar.iti.gov.br" target="_blank" rel="noreferrer">2. Conferir assinatura</a><a className="botao claro" href="https://assinador.iti.br" target="_blank" rel="noreferrer">3. Assinar também</a>
-      <Enviar tipo="claro" caminho={`/locacoes/${id}/final`} aoEnviar={r}>{l.final_id ? 'Contrato com as duas assinaturas enviado. Trocar' : 'Enviar com as duas assinaturas'}</Enviar>
-      <Confirmar tipo="" botao="4. Começar o aluguel" pergunta={l.final_id ? 'Contrato conferido? As cobranças vão começar.' : 'Você ainda não enviou o contrato com a sua assinatura. Começar mesmo assim?'} sim="Sim, começar" acao={() => post('ativar')}><Vencidos inicio={l.inicio} /></Confirmar>
+    {l.situacao === 'conferir' && <><h2>Confira o contrato</h2>{l.assinado_papel ? <><p>A pessoa assinou no papel. Confira a foto e comece o aluguel.</p><a className="botao claro" href={`#/arquivo/${l.assinado_id}/papel`}>Ver a foto do contrato</a></> : <>
+      <a className="botao claro" href={`/api/arquivos/${l.assinado_id}?baixar=1`} download>1. Baixar contrato assinado</a><a className="botao claro" href="https://validar.iti.gov.br" target="_blank" rel="noreferrer">2. Conferir no site do Gov.br</a><a className="botao claro" href="https://assinador.iti.br" target="_blank" rel="noreferrer">3. Assinar também no Gov.br</a>
+      <Enviar tipo="claro" caminho={`/locacoes/${id}/final`} aoEnviar={r}>{l.final_id ? '4. Contrato final enviado. Trocar' : '4. Enviar com as duas assinaturas'}</Enviar></>}
+      <Confirmar tipo="" botao={l.assinado_papel ? 'Começar o aluguel' : '5. Começar o aluguel'} pergunta={l.final_id || l.assinado_papel ? 'Contrato conferido? As cobranças vão começar.' : 'Você ainda não enviou o contrato com a sua assinatura. Começar mesmo assim?'} sim="Sim, começar" acao={() => post('ativar')}><Vencidos inicio={l.inicio} /></Confirmar>
       <Devolver post={post} /></>}
     {['analise', 'assinar', 'conferir'].includes(l.situacao) && <Recusar post={post} />}
     {['ativa', 'encerrada'].includes(l.situacao) && <Ativa l={l} feito={r} />}
@@ -157,7 +170,16 @@ export function Locacao({ id }) {
     {!['recusada'].includes(l.situacao) && <Senha l={l} />}
   </Tela>;
 }
-const Docs = ({ l }) => l.documentos.map((d) => <a key={d.tipo} className="botao claro" href={`/api/arquivos/${d.arquivo_id}`} target="_blank" rel="noreferrer">{NOME_DOC[d.tipo]}</a>);
+const Docs = ({ l }) => l.documentos.map((d) => <a key={d.tipo} className="botao claro" href={`#/arquivo/${d.arquivo_id}/${d.tipo}`}>{NOME_DOC[d.tipo]}</a>);
+// Mostra o arquivo dentro do app: aberto sozinho, no app instalado, ele não tem botão de voltar.
+export function Arquivo({ id, tipo }) {
+  const [semImagem, setSemImagem] = useState(false);
+  return <Tela titulo={NOME_DOC[tipo] ?? (tipo === 'papel' ? 'Contrato assinado' : 'Foto do problema')} voltar="#/">
+    {semImagem ? <p className="caixa">Não dá para mostrar este arquivo aqui. Se for um PDF, baixe para abrir.</p>
+      : <img className="inteira" src={`/api/arquivos/${id}`} alt="" onError={() => setSemImagem(true)} />}
+    <a className="botao claro" href={`/api/arquivos/${id}?baixar=1`} download>Baixar</a>
+  </Tela>;
+}
 function Recusar({ post }) {
   const [motivo, setMotivo] = useState('');
   return <Confirmar botao="Não aprovar" pergunta="Não aprovar este pedido?" sim="Sim, não aprovar" acao={() => post('cancelar', { motivo })}><p>Os documentos da pessoa serão apagados.</p><Campo rotulo="Motivo (a pessoa vai ler)" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Confirmar>;
@@ -174,20 +196,22 @@ function Senha({ l }) {
 
 const aoCentro = (caixa) => caixa?.scrollIntoView({ block: 'center' });
 function Aprovar({ l, feito }) {
-  const [f, setF] = useState({ inicio: l.inicio ?? hoje(), meses: String(l.meses ?? 6), valor: semCentavos(l.valor_centavos ?? l.unidade_valor), caucao: semCentavos(l.caucao_centavos ?? l.unidade_caucao), multa: semCentavos(l.multa_centavos ?? l.unidade_caucao) });
+  const chave = `contrato-${l.id}-${l.situacao}`;
+  const [f, setF] = useRascunho(chave, { inicio: l.inicio ?? hoje(), meses: String(l.meses ?? 6), valor: semCentavos(l.valor_centavos ?? l.unidade_valor), caucao: semCentavos(l.caucao_centavos ?? l.unidade_caucao), multa: semCentavos(l.multa_centavos ?? l.unidade_caucao) });
   const [resumo, setResumo] = useState();
   const a = useAcao();
+  const [conferindo, conferir, fechar] = usePergunta(() => a.setErro(''));
   const c = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   const aprovar = (corpo) => api(`/locacoes/${l.id}/aprovar`, { corpo });
-  if (resumo) return <div className="pergunta" ref={aoCentro}><p><b>Confira antes de criar o contrato</b></p>
+  if (conferindo) return <div className="pergunta" ref={aoCentro}><p><b>Confira antes de criar o contrato</b></p>
     <p>{l.unidade}, para {l.inquilino}</p><p>De {dataBR(resumo.inicio)} até {dataBR(somaMeses(resumo.inicio, resumo.meses))} ({resumo.meses} {resumo.meses === 1 ? 'mês' : 'meses'})</p>
     <p>Aluguel por mês: <b>{reais(resumo.valor_centavos)}</b></p><p>Caução: <b>{reais(resumo.caucao_centavos)}</b></p><p>Multa cheia por sair antes: <b>{reais(resumo.multa_centavos)}</b></p>
     {l.unidade_cota !== null && <p>Luz incluída: <b>{l.unidade_cota} kWh por mês</b></p>}
     <Vencidos inicio={resumo.inicio} /><p>Ao confirmar, a pessoa já pode assinar.</p>
-    <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await aprovar(resumo); await feito(); setResumo(); scrollTo(0, 0); })}>Confirmar</Botao>
-    <Botao tipo="claro" disabled={a.ocupado} onClick={() => { a.setErro(''); setResumo(); }}>Voltar e corrigir</Botao><Erro>{a.erro}</Erro></div>;
+    <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await aprovar(resumo); esquecer(chave); await feito(); fechar(); scrollTo(0, 0); })}>Confirmar</Botao>
+    <Botao tipo="claro" disabled={a.ocupado} onClick={() => { a.setErro(''); fechar(); }}>Voltar e corrigir</Botao><Erro>{a.erro}</Erro></div>;
   return <>{l.situacao === 'analise' && <><h2>1. Veja os documentos</h2><Docs l={l} /><h2>2. Combine o contrato</h2></>}
-    <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { const corpo = { inicio: f.inicio, meses: Number(f.meses), valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao), multa_centavos: centavos(f.multa) }; await aprovar({ ...corpo, so_conferir: true }); setResumo(corpo); }); }}>
+    <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { const corpo = { inicio: f.inicio, meses: Number(f.meses), valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao), multa_centavos: centavos(f.multa) }; await aprovar({ ...corpo, so_conferir: true }); setResumo(corpo); conferir(); }); }}>
       <Campo rotulo="Começa em" ajuda="O aluguel vence todo mês neste mesmo dia." type="date" {...c('inicio')} />
       <Campo rotulo="Por quantos meses" inputMode="numeric" {...c('meses')} />
       <Valor rotulo="Aluguel por mês (R$)" {...c('valor')} /><Valor rotulo="Caução (R$)" {...c('caucao')} />
@@ -202,18 +226,70 @@ function Ativa({ l, feito }) {
   // o mesmo que o servidor aceita desfazer
   const podeDesfazer = (c) => !c.asaas_id && c.forma !== 'descontado do caução' && (l.situacao === 'ativa' || c.tipo === 'acerto');
   const abertas = l.cobrancas.filter((c) => c.situacao === 'aberta');
-  const pagas = l.cobrancas.filter((c) => c.situacao === 'paga').reverse();
+  const pagas = l.cobrancas.filter((c) => c.situacao === 'paga').sort(maisNovaPrimeiro);
   const arq = l.final_id ?? l.assinado_id;
-  return <><div className="caixa"><p>De {dataBR(l.inicio)} até {dataBR(l.encerrada_em ?? l.fim)}</p><p>Aluguel: {reais(l.valor_centavos)}</p><p>Caução: {reais(l.caucao_centavos)}</p>{l.saldo_saida_centavos > 0 && <p>Na saída, o valor a devolver foi <b>{reais(l.saldo_saida_centavos)}</b></p>}</div>
-    {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}
+  return <><div className="caixa"><p>De {dataBR(l.inicio)} até {dataBR(l.encerrada_em ?? l.fim)}</p><p>Aluguel: {reais(l.valor_atual)}</p>{l.caucao_centavos > 0 && <p>Caução do contrato: {reais(l.caucao_centavos)}</p>}</div>
+    {l.conta_saida && <><h2>Conta da saída</h2><LinhasDaSaida {...l.conta_saida} /></>}
+    {l.saldo_saida_centavos !== null && <p className="preco">{l.saldo_saida_centavos >= 0 ? 'Para devolver: ' : 'Faltou receber: '}{reais(Math.abs(l.saldo_saida_centavos))}</p>}
+    {l.saldo_saida_centavos > 0 && <Devolvi l={l} feito={feito} />}
+    {l.situacao === 'ativa' && <Renovar l={l} feito={feito} />}
+    {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}<Renovacoes l={l} />
     <h2>Para receber</h2>{abertas.length ? abertas.map((c) => <div key={c.id} className="cartao"><p>{c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p>{c.informada_em && <DisseQuePagou />}<Receber c={c} feito={feito} />{c.informada_em && <NaoCaiu c={c} feito={feito} />}</div>) : <p>Nada em aberto.</p>}
-    {pagas.length > 0 && <details><summary>Já recebidos ({pagas.length})</summary><ul className="lista">{pagas.map((c) => <li key={c.id} className="recebido"><span>{c.descricao}<small>{dataBR(c.paga_em)}, {c.forma}</small></span><b>{reais(c.valor_pago_centavos)}</b>{podeDesfazer(c) && <Desfazer c={c} feito={feito} />}</li>)}</ul></details>}
+    {pagas.length > 0 && <details><summary>Já recebidos ({pagas.length})</summary><ul className="lista">{pagas.map((c) => <li key={c.id} className="recebido"><span>{c.descricao}<small>{dataBR(c.paga_em)}, {c.forma}{c.valor_pago_centavos !== c.valor_centavos && `. A conta era de ${reais(c.valor_centavos)}`}</small></span><b>{reais(c.valor_pago_centavos)}</b>{podeDesfazer(c) && <Desfazer c={c} feito={feito} />}</li>)}</ul></details>}
     {l.situacao === 'ativa' && <Saida l={l} feito={feito} />}</>;
 }
 
+const Devolvi = ({ l, feito }) => {
+  const marcar = async (corpo) => { await api(`/locacoes/${l.id}/devolvi`, { corpo }); await feito(); };
+  return l.devolvido_em ? <><p className="bom">Você devolveu em {dataBR(l.devolvido_em)}.</p><Confirmar tipo="link" botao="Marquei por engano" pergunta="Voltar para &quot;falta devolver&quot;?" sim="Sim, voltar" acao={() => marcar({ desfazer: true })} /></>
+    : <Confirmar botao="Já devolvi" pergunta={`Você já devolveu ${reais(l.saldo_saida_centavos)} para ${l.inquilino}?`} sim="Sim, já devolvi" acao={() => marcar({})} />;
+};
+
+// Renovação: a pessoa diz se quer continuar, o gestor manda o contrato novo, ela assina e o gestor confirma.
+function Renovar({ l, feito }) {
+  const chave = `renovar-${l.id}`;
+  const [f, setF] = useRascunho(chave, { meses: '12', valor: semCentavos(l.valor_centavos), multa: semCentavos(l.multa_centavos) });
+  const [resumo, setResumo] = useState();
+  const a = useAcao();
+  const [conferindo, conferir, fechar] = usePergunta(() => a.setErro(''));
+  const c = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
+  const post = (etapa, corpo = {}) => api(`/locacoes/${l.id}/renovacao/${etapa}`, { corpo }).then(feito);
+  const oi = `Oi, ${l.inquilino.split(' ')[0]}!`;
+  const r = l.renovacao;
+  const termos = r && <p>De {dataBR(r.inicio)} até {dataBR(r.fim)}, por <b>{reais(r.valor_centavos)}</b> por mês.</p>;
+  const cancelar = r && <Confirmar tipo="link" botao="Cancelar a renovação" pergunta="Cancelar a renovação?" sim="Sim, cancelar" acao={async () => { await post('cancelar'); }}><p>O contrato novo é apagado. O aluguel continua como está hoje.</p></Confirmar>;
+  if (r?.situacao === 'assinar') return <div className="cartao"><h2>Renovação enviada</h2>{termos}<p>{r.motivo ? `Você pediu para assinar de novo: ${r.motivo}` : 'Esperando a pessoa assinar.'}</p>
+    <a className="botao zap" target="_blank" rel="noreferrer" href={zap(l.celular, `${oi} A renovação do contrato (${l.unidade}) está pronta${r.motivo ? ` para assinar de novo. Motivo: ${r.motivo}` : `, por ${reais(r.valor_centavos)} por mês`}. Entre no app para ler e assinar: ${location.origin}`)}>Avisar pelo WhatsApp</a>
+    <a className="botao claro" href={`#/lerrenovacao/${l.id}`}>Ler o contrato novo</a>
+    <details><summary>A pessoa assinou no papel</summary><p>Tire uma foto do contrato assinado, ou envie o PDF.</p><Enviar caminho={`/locacoes/${l.id}/renovacao/assinado`} aoEnviar={feito}>Enviar contrato assinado</Enviar></details>{cancelar}</div>;
+  if (r) return <div className="cartao"><h2>Confira a renovação</h2>{termos}
+    {r.assinado_papel ? <a className="botao claro" href={`#/arquivo/${r.assinado_id}/papel`}>Ver a foto do contrato</a> : <>
+      <a className="botao claro" href={`/api/arquivos/${r.assinado_id}?baixar=1`} download>1. Baixar contrato assinado</a><a className="botao claro" href="https://validar.iti.gov.br" target="_blank" rel="noreferrer">2. Conferir no site do Gov.br</a><a className="botao claro" href="https://assinador.iti.br" target="_blank" rel="noreferrer">3. Assinar também no Gov.br</a>
+      <Enviar tipo="claro" caminho={`/locacoes/${l.id}/renovacao/assinado`} aoEnviar={feito}>{r.dono_assinou ? '4. Contrato final enviado. Trocar' : '4. Enviar com as duas assinaturas'}</Enviar></>}
+    <Confirmar tipo="" botao={r.assinado_papel ? 'Confirmar a renovação' : '5. Confirmar a renovação'} pergunta={r.dono_assinou || r.assinado_papel ? 'Contrato conferido?' : 'Você ainda não enviou o contrato com a sua assinatura. Renovar mesmo assim?'} sim="Sim, renovar" acao={() => post('concluir')}><p>Os aluguéis a partir de {dataBR(r.inicio)} passam a ser de {reais(r.valor_centavos)}.</p>{r.inicio > hoje() && r.multa_centavos > 0 && <p>Se a pessoa sair antes de {dataBR(r.inicio)}, a multa é a cheia do contrato novo: {reais(r.multa_centavos)}.</p>}</Confirmar>
+    <Devolver post={post} />{cancelar}</div>;
+  if (l.renovado_de) return <p className="caixa">Contrato renovado até {dataBR(l.fim)}. A partir de {dataBR(l.renovado_de)}, o aluguel é de {reais(l.valor_centavos)}.</p>;
+  if (conferindo) return <div className="pergunta" ref={aoCentro}><p><b>Confira antes de mandar a renovação</b></p>
+    <p>{l.unidade}, para {l.inquilino}</p><p>De {dataBR(resumo.inicio)} até {dataBR(resumo.fim)}</p><p>Aluguel por mês: <b>{reais(resumo.valor_centavos)}</b>{resumo.valor_centavos !== l.valor_centavos && ` (hoje é ${reais(l.valor_centavos)})`}</p><p>Multa cheia por sair antes: <b>{reais(resumo.multa_centavos)}</b></p><p>Ao confirmar, a pessoa já pode assinar.</p>
+    <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await api(`/locacoes/${l.id}/renovar`, { corpo: resumo }); esquecer(chave); await feito(); fechar(); })}>Confirmar</Botao>
+    <Botao tipo="claro" disabled={a.ocupado} onClick={() => { a.setErro(''); fechar(); }}>Voltar e corrigir</Botao><Erro>{a.erro}</Erro></div>;
+  const form = <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { const corpo = { meses: Number(f.meses), valor_centavos: centavos(f.valor), multa_centavos: centavos(f.multa) }; setResumo({ ...corpo, ...await api(`/locacoes/${l.id}/renovar`, { corpo: { ...corpo, so_conferir: true } }) }); conferir(); }); }}>
+    <p>O novo prazo começa em {dataBR(l.renovar_de)}.{l.fim < hoje() && ` O mês que já começou continua por ${reais(l.valor_centavos)}.`}</p>
+    <Campo rotulo="Por mais quantos meses" inputMode="numeric" {...c('meses')} /><Valor rotulo="Aluguel por mês (R$)" {...c('valor')} />
+    <Valor rotulo="Multa cheia por sair antes (R$)" ajuda="O app cobra só a parte dos dias que faltarem." {...c('multa')} />
+    <Botao type="submit" ocupado={a.ocupado}>Criar a renovação</Botao><Erro>{a.erro}</Erro></form>;
+  if (!l.terminando) return <details><summary>Renovar o contrato</summary>{form}</details>;
+  return <div className="cartao"><h2>{l.fim < hoje() ? 'O contrato terminou' : 'O contrato está terminando'}</h2><p>{l.fim < hoje() ? `O prazo acabou em ${dataBR(l.fim)}. O app continua criando os aluguéis até você renovar ou encerrar.` : `O prazo acaba em ${dataBR(l.fim)}.`}</p>
+    <p className={l.quer_renovar === 'sim' ? 'bom' : 'caixa'}>{{ sim: 'A pessoa quer continuar.', nao: 'A pessoa disse que vai sair. Combine o dia com ela.' }[l.quer_renovar] ?? 'A pessoa ainda não respondeu se quer continuar.'}</p>
+    {!l.quer_renovar && <a className="botao zap" target="_blank" rel="noreferrer" href={zap(l.celular, `${oi} Seu contrato (${l.unidade}) ${l.fim < hoje() ? 'terminou' : 'termina'} em ${dataBR(l.fim)}. Você quer continuar? Responda no app: ${location.origin}`)}>Perguntar pelo WhatsApp</a>}
+    {l.quer_renovar === 'nao' ? <details><summary>Renovar mesmo assim</summary>{form}</details> : form}</div>;
+}
+
+// Espera a tela terminar de abrir, porque ela sempre começa do topo.
+const aoTopo = (caixa) => { if (caixa) setTimeout(() => caixa.scrollIntoView()); };
 function Saida({ l, feito }) {
-  const [aberto, setAberto] = useState(false);
-  const [f, setF] = useState({ data: hoje(), rendimento: '', danos: '', semMulta: false });
+  const [aberto, setAberto] = useRascunho(`saida-${l.id}`, false);
+  const [f, setF] = useRascunho(`conta-${l.id}`, { data: hoje(), rendimento: '', danos: '', semMulta: false });
   const [r, setR] = useState(null);
   const a = useAcao();
   const dados = { data: f.data, rendimento: centavos(f.rendimento || '0'), danos: centavos(f.danos || '0'), semMulta: f.semMulta };
@@ -225,14 +301,14 @@ function Saida({ l, feito }) {
     return () => { vale = false; };
   }, [aberto, chave]);
   if (!aberto) return <Botao tipo="claro" onClick={() => setAberto(true)}>A pessoa vai sair</Botao>;
-  return <div className="cartao"><h2>Conta da saída</h2>
+  return <div className="cartao" ref={aoTopo}><h2>Conta da saída</h2>
     {l.cota !== null && <p className="caixa">Antes de encerrar, anote a luz até hoje em <a href="#/luz">Luz dos inquilinos</a>. Ela entra nesta conta.</p>}
     <Campo rotulo="Dia da saída" type="date" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} />
     <Valor rotulo="Rendimento da poupança do caução (R$)" placeholder="0,00" value={f.rendimento} onChange={(e) => setF({ ...f, rendimento: e.target.value })} />
     <Valor rotulo="Consertos no imóvel (R$)" placeholder="0,00" value={f.danos} onChange={(e) => setF({ ...f, danos: e.target.value })} />
     <label className="marca"><input type="checkbox" checked={f.semMulta} onChange={(e) => setF({ ...f, semMulta: e.target.checked })} /> Não cobrar multa</label>
     <Erro>{a.erro}</Erro>
-    {r && <><ul className="lista">{r.creditos.map((x, i) => <li key={i}><span>{x.texto}</span><b>{reais(x.valor)}</b></li>)}{r.debitos.map((x, i) => <li key={i}><span>{x.texto}</span><b className="menos">− {reais(x.valor)}</b></li>)}</ul>
+    {r && <><LinhasDaSaida creditos={r.creditos} debitos={r.debitos} />
       <p className="preco">{r.saldo >= 0 ? 'Devolver: ' : 'Falta receber: '}{reais(Math.abs(r.saldo))}</p>
       {r.saida > hoje() ? <p className="miudo">Isto é uma simulação. Encerre no dia em que a pessoa sair.</p>
         : <Confirmar tipo="" botao="Encerrar o aluguel" pergunta="Encerrar? Isso não pode ser desfeito." sim="Sim, encerrar" acao={async () => { await api(`/locacoes/${l.id}/encerrar`, { corpo: dados }); await feito(); }}><p>{l.unidade} volta a ficar livre no app.{r.saldo > 0 && ` Você devolve ${reais(r.saldo)} para a pessoa por fora do app.`}</p></Confirmar>}</>}
@@ -240,14 +316,29 @@ function Saida({ l, feito }) {
 }
 
 export function Mais({ sair }) {
-  return <Tela titulo="Mais"><a className="botao claro" href="#/luz">Luz dos inquilinos</a><a className="botao claro" href="#/relatorio">Relatório da contadora</a><a className="botao claro" href="#/chamados">Problemas avisados</a><a className="botao claro" href="#/dados">Meus dados e Pix</a><a className="botao claro" href="#/modelos">Texto dos contratos</a><a className="botao claro" href="#/senha">Trocar minha senha</a><Confirmar tipo="link" botao="Sair do app" pergunta="Quer sair do app?" sim="Sim, sair" acao={sair}><p>Para voltar, você vai precisar do celular e da senha.</p></Confirmar></Tela>;
+  return <Tela titulo="Mais"><a className="botao claro" href="#/evolucao">Evolução dos aluguéis</a><a className="botao claro" href="#/luz">Luz dos inquilinos</a><a className="botao claro" href="#/relatorio">Relatório da contadora</a><a className="botao claro" href="#/chamados">Problemas avisados</a><a className="botao claro" href="#/dados">Meus dados e Pix</a><a className="botao claro" href="#/avisos">Avisos pelo WhatsApp</a><a className="botao claro" href="#/modelos">Texto dos contratos</a><a className="botao claro" href="#/senha">Trocar minha senha</a><Confirmar tipo="link" botao="Sair do app" pergunta="Quer sair do app?" sim="Sim, sair" acao={sair}><p>Para voltar, você vai precisar do celular e da senha.</p></Confirmar></Tela>;
+}
+
+const NOME_AVISO = { conta_vencendo: 'Conta vencendo', conta_atrasada: 'Conta atrasada', pagamento_recebido: 'Pagamento recebido', pagamento_nao_achado: 'Pagamento não achado', pedido_aprovado: 'Pedido aprovado', pedido_encerrado: 'Pedido não aprovado', assinar_de_novo: 'Assinar de novo', contrato_confirmado: 'Contrato confirmado', contrato_terminando: 'Contrato terminando', renovacao_pronta: 'Renovação para assinar', problema_respondido: 'Resposta a um problema', resumo_do_dia: 'Seu resumo do dia' };
+export function Avisos() {
+  const [d, r, erro] = useDados('/avisos');
+  const [mandou, setMandou] = useState(false);
+  const a = useAcao();
+  if (!d) return <Tela titulo="Avisos pelo WhatsApp" voltar="#/mais"><Carregando erro={erro} tentar={r} /></Tela>;
+  return <Tela titulo="Avisos pelo WhatsApp" voltar="#/mais">
+    {d.ligado ? <><p className="bom">Envio automático ligado.</p><p>O app manda as mensagens sozinho, pelo número de serviço. O resumo do dia vai para o seu celular.</p>
+      <Botao tipo="claro" ocupado={a.ocupado} onClick={() => { setMandou(false); a.fazer(async () => { await api('/avisos/teste', { corpo: {} }); setMandou(true); }); }}>Mandar um teste para mim</Botao>{mandou && <p className="bom" role="status">O WhatsApp aceitou o teste. Confira se ele chegou no seu celular.</p>}<Erro>{a.erro}</Erro></>
+      : <div className="caixa atencao"><p><b>Envio automático desligado.</b></p><p>Por enquanto, você toca no botão verde e a mensagem pronta abre no seu WhatsApp.</p><p>Para o app mandar sozinho, quem cuida da instalação precisa ligar o número de serviço. O passo a passo está no README.</p></div>}
+    {d.ligado && <><h2>Últimas mensagens</h2>{d.lista.length ? <ul className="lista">{d.lista.map((x, i) => <li key={i}><span>{NOME_AVISO[x.modelo] ?? x.modelo}<small>{x.nome ?? 'Sem nome'}, {new Date(x.enviado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</small>{x.erro && <small className="menos">Não saiu. {x.erro}</small>}</span></li>)}</ul> : <p>Nenhuma mensagem ainda.</p>}</>}
+    <details><summary>O que o app manda</summary><ul className="lista">{Object.entries(d.modelos).map(([k, t]) => <li key={k}><span>{NOME_AVISO[k]}<small>{t.replace(/\{\{\d\}\}/g, '…')}</small></span></li>)}</ul></details>
+  </Tela>;
 }
 
 export function TrocarSenha() {
   const [f, setF] = useState({ atual: '', nova: '' });
   const [pronto, setPronto] = useState(false);
   const a = useAcao();
-  if (pronto) return <Tela titulo="Senha trocada"><p>Use a senha nova na próxima vez que entrar. Se o app estava aberto em outro aparelho, lá será preciso entrar de novo.</p><a className="botao" href="#/">Voltar para o início</a></Tela>;
+  if (pronto) return <Tela titulo="Senha trocada" voltar="#/mais"><p>Use a senha nova na próxima vez que entrar. Se o app estava aberto em outro aparelho, lá será preciso entrar de novo.</p><a className="botao" href="#/">Voltar para o início</a></Tela>;
   return <Tela titulo="Trocar minha senha" voltar="#/mais">
     <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { await api('/senha', { metodo: 'PUT', corpo: f }); setPronto(true); }); }}>
       <CampoSenha rotulo="Sua senha atual" autoComplete="current-password" erro={a.erroDe('atual')} value={f.atual} mudar={(atual) => setF({ ...f, atual })} />
@@ -282,7 +373,7 @@ function Medidor({ l, preco, feito }) {
   return <div className="cartao"><b>{l.unidade}</b><p>{l.inquilino}. Cota: {l.cota} kWh por mês.</p>
     {u && <p className="miudo">Última leitura: {u.medidor} em {dataBR(u.data)}.{!u.inicial && ` Usou ${u.usado} kWh.`}</p>}
     {!u && <p className="caixa">Primeira leitura. Ela só marca o começo e não cobra nada.</p>}
-    {u && !l.ler && !troca && <p className="miudo">A próxima leitura é daqui a cerca de um mês. Se a pessoa for sair, anote antes.</p>}
+    {u && !l.ler && !troca && !conta && <p className="miudo">A próxima leitura é a partir de {dataBR(somaDias(u.data, 28))}. Se a pessoa for sair, anote antes.</p>}
     {conta ? <div className="pergunta"><p>Usou <b>{conta.usado} kWh</b>. Incluído: {conta.cota} kWh.</p>
       <p>{conta.extra > 0 ? <>Passou {conta.extra} kWh × R$ {String(preco).replace('.', ',')} = <b>{reais(conta.valor)}</b></> : <b>Não passou da cota. Nada a cobrar.</b>}</p>
       {foto && <img className="previa" src={foto.url} alt="Foto do medidor" />}
@@ -303,28 +394,55 @@ function Medidor({ l, preco, feito }) {
   </div>;
 }
 
-export function Relatorio() {
-  const [mes, setMes] = useState(hoje().slice(0, 7));
+const mesBR = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+export function Evolucao() {
+  const [d, r, erro] = useDados('/evolucao');
+  if (!d) return <Tela titulo="Evolução dos aluguéis" voltar="#/mais"><Carregando erro={erro} tentar={r} /></Tela>;
+  if (!d.meses.length) return <Tela titulo="Evolução dos aluguéis" voltar="#/mais"><p>Os números aparecem aqui quando o primeiro aluguel começar.</p></Tela>;
+  const maior = Math.max(1, ...d.meses.map((m) => m.recebido));
+  const fechados = d.meses.slice(0, -1);
+  const media = (l) => <b>{reais(l.reduce((t, m) => t + m.recebido, 0) / l.length)}</b>;
+  return <Tela titulo="Evolução dos aluguéis" voltar="#/mais">
+    <h2>Hoje</h2>
+    <div className="numeros"><div><small>Alugadas</small><b>{d.alugadas} de {d.total}</b></div><div><small>Aluguéis por mês</small><b>{reais(d.por_mes)}</b></div>
+      <div className={d.atrasado ? 'ruim' : ''}><small>Atrasado, com multa</small><b>{reais(d.atrasado)}</b></div><div><small>Caução guardado</small><b>{reais(d.caucoes)}</b></div></div>
+    {d.devedores.length > 0 && <><h2>Quem está atrasado</h2><ul className="lista">{d.devedores.map((l) => <li key={l.id}><a href={`#/locacao/${l.id}`}><span>{l.inquilino}<small>{l.unidade}{l.saiu && '. Já saiu'}</small></span><b>{reais(l.valor)} ›</b></a></li>)}</ul></>}
+    <h2>Recebido por mês</h2>
+    {fechados.length >= 6 ? <p>Nos últimos 3 meses completos entrou, em média, {media(fechados.slice(-3))} por mês. Nos 3 anteriores, {media(fechados.slice(-6, -3))}.</p>
+      : fechados.length > 0 && <p>Média: {media(fechados)} por mês, sem contar o mês atual.</p>}
+    <p>Toque em um mês para ver quem pagou.</p>
+    <ul className="lista">{[...d.meses].reverse().map((m, i) => <li key={m.mes}><a className="mes" href={`#/relatorio/${m.mes}`}><span>{mesBR(m.mes)}{i === 0 && ' (até hoje)'}</span><b>{reais(m.recebido)}</b>
+      <i style={{ width: `${(100 * m.recebido) / maior}%` }} /><small>{m.alugadas} {m.alugadas === 1 ? 'alugada' : 'alugadas'}{m.falta > 0 && <>. <span className="menos">Ainda falta {reais(m.falta)}</span></>}</small></a></li>)}</ul>
+    {d.terminam.length > 0 && <><h2>Contratos no fim do prazo</h2><ul className="lista">{d.terminam.map((l) => <li key={l.id}><a href={`#/locacao/${l.id}`}><span>{l.inquilino}<small>{l.unidade}. {l.fim < hoje() ? 'Terminou' : 'Termina'} em {dataBR(l.fim)}</small></span><b>›</b></a></li>)}</ul></>}
+    <h2>Recebido por unidade</h2>
+    <ul className="lista">{d.unidades.map((u) => <li key={u.nome}><span>{u.nome}<small>Alugada em {u.meses} de {d.meses.length} {d.meses.length === 1 ? 'mês' : 'meses'}</small></span><b>{reais(u.recebido)}</b></li>)}</ul>
+    <a className="botao" href="/api/evolucao?formato=pdf" download>Baixar em PDF</a>
+  </Tela>;
+}
+
+export function Relatorio({ inicial }) {
+  const [mes, setMes] = useState(inicial ?? hoje().slice(0, 7));
   const [d, r, erro] = useDados(`/relatorio?mes=${mes}`);
   return <Tela titulo="Relatório da contadora" voltar="#/mais"><Campo rotulo="Mês" type="month" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} />
     {!d ? <Carregando erro={erro} tentar={r} /> : <><p className="preco">Total: {reais(d.total)}</p>{d.luz > 0 && <p>Desse total, {reais(d.luz)} são de luz a mais.</p>}
       {d.linhas.length ? <ul className="lista">{d.linhas.map((l, i) => <li key={i}><span>{l.nome}<small>{dataBR(l.paga_em)}. {l.unidade}, {l.descricao}</small></span><b>{reais(l.valor)}</b></li>)}</ul> : <p>Nenhuma receita neste mês.</p>}
       {d.caucoes.length > 0 && <p className="caixa">Caução recebido no mês: {reais(d.caucoes.reduce((t, c) => t + c.valor, 0))}. Não entra no total, porque é um dinheiro guardado.</p>}
-      <a className="botao" href={`/api/relatorio?mes=${mes}&formato=pdf`} download>Baixar em PDF</a><a className="botao claro" href={`/api/relatorio?mes=${mes}&formato=csv`} download>Baixar planilha</a></>}
+      {d.linhas.length + d.caucoes.length > 0 && <><a className="botao" href={`/api/relatorio?mes=${mes}&formato=pdf`} download>Baixar em PDF</a><a className="botao claro" href={`/api/relatorio?mes=${mes}&formato=csv`} download>Baixar planilha</a></>}</>}
   </Tela>;
 }
 
 export function Dados({ modelos }) {
   const [d, r, erro] = useDados('/ajustes');
   if (!d) return <Tela voltar="#/mais"><Carregando erro={erro} tentar={r} /></Tela>;
-  return modelos ? <Form d={d} titulo="Texto dos contratos" linhas={18} campos={[['modelo_kitnet', 'Contrato de kitnet', 'Os pedaços entre {{ }} são trocados sozinhos. Não apague esses pedaços. Para voltar ao texto original do app, deixe o campo vazio e salve.'], ['modelo_box', 'Contrato de box', 'Aqui também: campo vazio volta ao texto original quando você salva.']]} />
-    : <Form d={d} titulo="Meus dados e Pix" campos={[['nome', 'Seu nome completo', 'Aparece no contrato e no Pix.'], ['documento', 'Seu CPF ou CNPJ', ''], ['whatsapp', 'Seu WhatsApp com DDD', 'Os inquilinos falam com você por ele.'], ['pix_chave', 'Sua chave Pix', 'CPF, CNPJ, e-mail, chave aleatória ou celular. Se for celular, comece com +55 e o DDD.'], ['cidade', 'Sua cidade', ''], ['luz_preco', 'Preço de cada kWh a mais (R$)', 'Para cobrar a luz que passar da cota. Exemplo: 0,95. Veja o valor na conta da distribuidora.']]} />;
+  return modelos ? <Form d={d} titulo="Texto dos contratos" linhas={18} campos={[['modelo_kitnet', 'Contrato de kitnet', 'Os pedaços entre {{ }} são trocados sozinhos. Não apague esses pedaços. Para voltar ao texto original do app, deixe o campo vazio e salve.'], ['modelo_box', 'Contrato de box', 'Aqui também: campo vazio volta ao texto original quando você salva.'], ['modelo_renovacao', 'Renovação do contrato', 'O termo que a pessoa assina para continuar. Campo vazio volta ao texto original.']]} />
+    : <Form d={d} titulo="Meus dados e Pix" campos={[['nome', 'Seu nome completo', 'Aparece no contrato e no Pix.'], ['documento', 'Seu CPF ou CNPJ', ''], ['whatsapp', 'Seu WhatsApp com DDD', 'Os inquilinos falam com você por ele.'], ['pix_chave', 'Sua chave Pix', 'CPF, CNPJ, e-mail, chave aleatória ou celular com DDD.'], ['cidade', 'Sua cidade', ''], ['luz_preco', 'Preço de cada kWh a mais (R$)', 'Para cobrar a luz que passar da cota. Exemplo: 0,95. Veja o valor na conta da distribuidora.']]} />;
 }
 function Form({ d, titulo, campos, linhas }) {
-  const [f, setF] = useState(d);
+  const mostrar = (x) => ({ ...x, luz_preco: x.luz_preco.replace('.', ',') });
+  const [f, setF] = useState(mostrar(d));
   const [ok, setOk] = useState(false);
   const a = useAcao();
-  return <Tela titulo={titulo} voltar="#/mais"><form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { setF(await api('/ajustes', { metodo: 'PUT', corpo: Object.fromEntries(campos.map(([k]) => [k, f[k]])) })); setOk(true); }); }}>
+  return <Tela titulo={titulo} voltar="#/mais"><form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { setF(mostrar(await api('/ajustes', { metodo: 'PUT', corpo: Object.fromEntries(campos.map(([k]) => [k, f[k]])) }))); setOk(true); }); }}>
     {campos.map(([k, rotulo, ajuda]) => <Campo key={k} erro={a.erroDe(k)} rotulo={rotulo} ajuda={ajuda} linhas={linhas} value={f[k]} onChange={(e) => { setOk(false); setF({ ...f, [k]: e.target.value }); }} />)}
-    <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao>{ok && <p className="bom">Salvo.</p>}<Erro>{a.erroGeral}</Erro></form></Tela>;
+    <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao>{ok && <p className="bom" role="status" ref={aoCentro}>Salvo.</p>}<Erro>{a.erroGeral}</Erro></form></Tela>;
 }

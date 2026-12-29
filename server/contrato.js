@@ -76,19 +76,44 @@ As partes aceitam a assinatura eletrônica pelo Gov.br como válida para este co
 
 Data: {{hoje}}
 `,
+  renovacao: `TERMO DE RENOVAÇÃO DO CONTRATO
+
+DONO: {{dono}}, CPF/CNPJ {{dono_documento}}.
+INQUILINO: {{inquilino}}, CPF {{cpf}}, celular {{celular}}.
+
+1. O QUE ESTE TERMO FAZ
+Este termo renova o contrato da unidade {{unidade}}, que começou em {{inicio_contrato}}.
+
+2. NOVO PRAZO
+O contrato vale por mais {{meses}} meses, de {{inicio}} até {{fim}}.
+
+3. VALOR
+A partir de {{inicio}}, o valor é de {{aluguel}} por mês, pago depois de cada mês usado, todo dia {{dia}}. O primeiro vencimento com este valor é em {{primeiro_vencimento}}.
+
+4. SAIR ANTES DO NOVO PRAZO
+A multa cheia é de {{multa}}. Ela é proporcional ao tempo que falta do novo prazo e diminui a cada dia cumprido.
+
+5. O QUE NÃO MUDA
+Até {{inicio}}, continua valendo o valor combinado antes. O caução de {{caucao}} e todas as outras regras do contrato continuam valendo.
+
+6. ASSINATURA
+As partes aceitam a assinatura eletrônica pelo Gov.br como válida para este termo.
+
+Data: {{hoje}}
+`,
 };
 
 const reaisKwh = (p) => `R$ ${String(p).replace('.', ',')}`;
 const cpfBR = (c) => c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
 
-export function preencher(modelo, { ajustes, usuario, unidade, locacao }) {
+export function preencher(modelo, { ajustes, usuario, unidade, locacao, outros }) {
   const v = {
     dono: ajustes.nome, dono_documento: ajustes.documento, inquilino: usuario.nome, cpf: cpfBR(usuario.cpf), celular: usuario.celular,
     unidade: unidade.nome, descricao: unidade.descricao, meses: locacao.meses, inicio: dataBR(locacao.inicio),
     fim: dataBR(somaMeses(locacao.inicio, locacao.meses)), aluguel: reais(locacao.valor_centavos), dia: Number(locacao.inicio.slice(8)),
     luz: locacao.cota_kwh == null ? 'Este contrato não prevê cobrança extra de luz.'
       : `O uso de até ${locacao.cota_kwh} kWh por mês já está incluído. O que passar disso é uma despesa de consumo, separada do aluguel, medida pela leitura do medidor da unidade. Hoje o valor é de ${reaisKwh(ajustes.luz_preco)} por kWh a mais. Se a tarifa da distribuidora mudar, o dono avisa antes o novo valor.`,
-    primeiro_vencimento: dataBR(somaMeses(locacao.inicio, 1)), caucao: reais(locacao.caucao_centavos), multa: reais(locacao.multa_centavos), hoje: dataBR(hoje()),
+    primeiro_vencimento: dataBR(somaMeses(locacao.inicio, 1)), caucao: reais(locacao.caucao_centavos), multa: reais(locacao.multa_centavos), hoje: dataBR(hoje()), ...outros,
   };
   return modelo.replace(/\{\{(\w+)\}\}/g, (_, k) => v[k] ?? '');
 }
@@ -118,18 +143,20 @@ export const contratoPDF = (texto) => pdf((d) => {
   d.fontSize(10).text('Dono', 56, y + 6, { width: 214, align: 'center' }).text('Inquilino', 325, y + 6, { width: 214, align: 'center' });
 });
 
+// Escreve linhas de tabela. A última coluna (ou as que estiverem em "direita") alinha os números.
+const tabela = (d, larg, direita = [larg.length - 1]) => (vals, negrito) => {
+  d.font(negrito ? 'Helvetica-Bold' : 'Helvetica').fontSize(9);
+  const alt = Math.max(...vals.map((v, i) => d.heightOfString(v, { width: larg[i] }))) + 6;
+  if (d.y + alt > 780) d.addPage();
+  const y = d.y;
+  let x = 40;
+  vals.forEach((v, i) => { d.text(v, x, y, { width: larg[i], align: direita.includes(i) ? 'right' : 'left' }); x += larg[i] + 4; });
+  d.y = y + alt;
+  d.moveTo(40, d.y - 3).lineTo(555, d.y - 3).lineWidth(0.4).stroke('#bbbbbb');
+};
+
 export const relatorioPDF = ({ dono, titulo, linhas, total, caucoes }) => pdf((d) => {
-  const col = [40, 98, 250, 335, 475];
-  const larg = [54, 148, 81, 136, 80];
-  const linha = (vals, negrito) => {
-    d.font(negrito ? 'Helvetica-Bold' : 'Helvetica').fontSize(9);
-    const alt = Math.max(...vals.map((v, i) => d.heightOfString(v, { width: larg[i] }))) + 6;
-    if (d.y + alt > 780) d.addPage();
-    const y = d.y;
-    vals.forEach((v, i) => d.text(v, col[i], y, { width: larg[i], align: i === 4 ? 'right' : 'left' }));
-    d.y = y + alt;
-    d.moveTo(40, d.y - 3).lineTo(555, d.y - 3).lineWidth(0.4).stroke('#bbbbbb');
-  };
+  const linha = tabela(d, [54, 148, 81, 136, 80]);
   d.font('Helvetica-Bold').fontSize(15).text(`Receitas de ${titulo}`, 40).moveDown(0.2);
   d.font('Helvetica').fontSize(10).text(dono).moveDown();
   linha(['Data', 'Quem pagou', 'Unidade', 'O que é', 'Valor'], true);
@@ -138,5 +165,31 @@ export const relatorioPDF = ({ dono, titulo, linhas, total, caucoes }) => pdf((d
   if (caucoes.length) {
     d.moveDown().font('Helvetica-Bold').fontSize(11).text('Cauções recebidos (não são receita, ficam guardados)', 40).moveDown(0.5);
     for (const l of caucoes) linha([dataBR(l.paga_em), l.nome, l.unidade, l.descricao, reais(l.valor)]);
+  }
+}, { margin: 40 });
+
+export const mesBR = (m) => m.split('-').reverse().join('/');
+export const evolucaoPDF = (e) => pdf((d) => {
+  const titulo = (t) => { d.moveDown(); if (d.y > 700) d.addPage(); d.font('Helvetica-Bold').fontSize(12).text(t, 40).moveDown(0.5); };
+  d.font('Helvetica-Bold').fontSize(15).text('Evolução dos aluguéis', 40).moveDown(0.2);
+  d.font('Helvetica').fontSize(10).text([e.dono, `Feito em ${dataBR(hoje())}`].filter(Boolean).join(' - '));
+  titulo('Hoje');
+  const resumo = tabela(d, [300, 211]);
+  for (const [nome, valor] of [['Unidades alugadas', `${e.alugadas} de ${e.total}`], ['Aluguéis por mês', reais(e.por_mes)], ['Atrasado, com multa e juros', reais(e.atrasado)], ['Caução guardado', reais(e.caucoes)], ['Problemas sem resolver', String(e.problemas)]]) resumo([nome, valor]);
+  titulo('Mês a mês');
+  const mes = tabela(d, [80, 100, 85, 100, 70, 56], [1, 2, 3, 4, 5]);
+  mes(['Mês', 'Recebido', 'Sendo luz', 'Ainda falta', 'Alugadas', 'Problemas'], true);
+  for (const m of e.meses) mes([mesBR(m.mes), reais(m.recebido), reais(m.luz), reais(m.falta), String(m.alugadas), String(m.problemas)]);
+  mes(['Total', reais(e.meses.reduce((t, m) => t + m.recebido, 0)), reais(e.meses.reduce((t, m) => t + m.luz, 0)), reais(e.meses.reduce((t, m) => t + m.falta, 0)), '', String(e.meses.reduce((t, m) => t + m.problemas, 0))], true);
+  d.moveDown(0.5).font('Helvetica').fontSize(8).text('Recebido não inclui caução. "Ainda falta" são contas que venceram no mês e não foram pagas, sem multa e juros. "Alugadas" conta o último dia do mês; no mês atual, hoje.', 40, d.y, { width: 515 });
+  if (e.devedores.length) {
+    titulo('Quem está atrasado, com multa e juros');
+    for (const l of e.devedores) resumo([`${l.inquilino}, ${l.unidade}${l.saiu ? ' (já saiu)' : ''}`, reais(l.valor)]);
+  }
+  titulo('Recebido por unidade neste período');
+  for (const u of e.unidades) resumo([`${u.nome}, alugada em ${u.meses} de ${e.meses.length} meses`, reais(u.recebido)]);
+  if (e.terminam.length) {
+    titulo('Contratos que já terminaram ou terminam em até 60 dias');
+    for (const l of e.terminam) resumo([`${l.inquilino}, ${l.unidade}`, dataBR(l.fim)]);
   }
 }, { margin: 40 });

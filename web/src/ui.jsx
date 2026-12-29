@@ -1,18 +1,50 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, prepararArquivo } from './api.js';
+import { api, dataBR, prepararArquivo, reais } from './api.js';
 
 export const ir = (r) => { location.hash = r; };
+// Troca a tela atual por outra: a que já terminou não aparece de novo no voltar.
+export const trocarPor = (r) => location.replace(r);
+// "i" é a posição da tela no histórico do app. Zero é a primeira: antes dela não há para onde voltar.
+history.scrollRestoration = 'manual'; // toda tela abre do começo, também ao voltar
+let posicao = history.state?.i ?? 0;
+history.replaceState({ ...history.state, i: posicao }, '');
+const alturas = {};
+// Chamada a cada troca de tela. Com "lembrar", voltar abre a tela na altura em que ela estava.
+export const marcarPosicao = (lembrar) => {
+  const antes = posicao;
+  alturas[antes] = scrollY;
+  posicao = history.state?.i ?? posicao + 1;
+  history.replaceState({ ...history.state, i: posicao }, '');
+  scrollTo(0, 0);
+  if (!lembrar || posicao >= antes || !alturas[posicao]) return;
+  const nesta = posicao, ate = Date.now() + 1500; // os dados ainda vão chegar: espera a tela ficar comprida
+  const tentar = () => {
+    if (posicao !== nesta || scrollY > 0 || Date.now() > ate) return;
+    if (document.documentElement.scrollHeight - innerHeight >= alturas[nesta] - 1) scrollTo(0, alturas[nesta]); else requestAnimationFrame(tentar);
+  };
+  requestAnimationFrame(tentar);
+};
+// Volta de verdade, igual ao botão do celular. Sem tela anterior (link aberto direto), vai para "pai".
+export const voltarPara = (pai) => { if (history.state?.i > 0) history.back(); else trocarPor(pai); };
 // Para tarefas em passos: "n" conta quantos passos foram abertos, para sair de todos de uma vez no fim.
 export const avancar = (r) => { history.pushState({ n: (history.state?.n ?? 0) + 1 }, '', r); dispatchEvent(new Event('hashchange')); };
-export const voltarUma = () => { if (history.length > 1) history.back(); else ir('#/'); };
+export const voltarUma = () => voltarPara('#/');
 // Troca os passos já feitos pelo início e abre a tela final: voltar dela cai no início.
 export const concluir = (r) => {
-  const fim = () => { history.replaceState(null, '', '#/'); avancar(r); };
+  const fim = () => { history.replaceState({ i: history.state?.i ?? 0 }, '', '#/'); avancar(r); };
   const n = history.state?.n ?? 0;
   if (!n) return fim();
   addEventListener('popstate', fim, { once: true });
   history.go(-n);
 };
+
+// Guarda o que foi digitado enquanto o app está aberto: sair da tela e voltar não apaga.
+const rascunhos = new Map();
+export const esquecer = (chave) => rascunhos.delete(chave);
+export function useRascunho(chave, inicial) {
+  const [v, setV] = useState(() => rascunhos.get(chave) ?? inicial);
+  return [v, (x) => { rascunhos.set(chave, x); setV(x); }];
+}
 
 // "cada": de quantos em quantos segundos olhar de novo se algo mudou.
 export function useDados(caminho, cada) {
@@ -46,10 +78,11 @@ export function useAcao() {
 export const Erro = ({ children }) => (children ? <p className="erro" role="alert">{children}</p> : null);
 export const Carregando = ({ erro, tentar }) => erro ? <><Erro>{erro}</Erro><button className="botao" onClick={tentar}>Tentar de novo</button></> : <p className="espera">Carregando…</p>;
 
-export function Tela({ titulo, voltar, aoVoltar, children }) {
+// "voltar" é para onde ir quando não há tela anterior.
+export function Tela({ titulo, voltar, children }) {
   useEffect(() => { scrollTo(0, 0); }, [titulo]);
   return <main>
-    {aoVoltar ? <button className="voltar" onClick={aoVoltar}>‹ Voltar</button> : voltar && <a className="voltar" href={voltar}>‹ Voltar</a>}
+    {voltar && <button type="button" className="voltar" onClick={() => voltarPara(voltar)}>‹ Voltar</button>}
     {titulo && <h1>{titulo}</h1>}
     {children}
   </main>;
@@ -81,19 +114,39 @@ export function Enviar({ caminho, aceita = 'image/*,application/pdf', children, 
   </>;
 }
 
+// Uma pergunta dentro da tela. Ela entra no histórico: o voltar do celular só fecha ela.
+export function usePergunta(aoFechar) {
+  const [nivel, setNivel] = useState(0); // 0 é fechada
+  const abrir = () => { const p = (history.state?.pergunta ?? 0) + 1; history.pushState({ ...history.state, pergunta: p }, ''); setNivel(p); };
+  const fechar = () => { if (history.state?.pergunta === nivel) history.back(); setNivel(0); };
+  useEffect(() => {
+    if (!nivel) return;
+    const f = () => { if ((history.state?.pergunta ?? 0) < nivel) { setNivel(0); aoFechar(); } };
+    addEventListener('popstate', f);
+    return () => removeEventListener('popstate', f);
+  }, [nivel]);
+  return [nivel > 0, abrir, fechar];
+}
+
 // Pergunta antes de fazer algo que não tem volta.
 export function Confirmar({ botao, pergunta, sim, tipo = 'claro', acao, children }) {
-  const [aberto, setAberto] = useState(false);
   const a = useAcao();
   const caixa = useRef();
+  const [aberto, abrir, fechar] = usePergunta(() => a.setErro(''));
   useEffect(() => { if (aberto) caixa.current.scrollIntoView({ block: 'center' }); }, [aberto]);
   // O erro sai embaixo dos botões: sem rolar, a barra do menu esconde.
   useEffect(() => { if (a.erro) caixa.current?.lastElementChild.scrollIntoView({ block: 'center' }); }, [a.erro]);
-  if (!aberto) return <Botao tipo={tipo} onClick={() => setAberto(true)}>{botao}</Botao>;
+  if (!aberto) return <Botao tipo={tipo} onClick={abrir}>{botao}</Botao>;
   return <div className="pergunta" ref={caixa}><p><b>{pergunta}</b></p>{children}
-    <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await acao(); setAberto(false); })}>{sim}</Botao>
-    <Botao tipo="claro" onClick={() => setAberto(false)}>Não, voltar</Botao><Erro>{a.erro}</Erro></div>;
+    <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await acao(); fechar(); })}>{sim}</Botao>
+    <Botao tipo="claro" onClick={() => { a.setErro(''); fechar(); }}>Não, voltar</Botao><Erro>{a.erro}</Erro></div>;
 }
+
+// As linhas do acerto de saída: o que a pessoa tem a receber e o que é descontado.
+export const LinhasDaSaida = ({ creditos, debitos }) => <ul className="lista">{creditos.map((x, i) => <li key={i}><span>{x.texto}</span><b>{reais(x.valor)}</b></li>)}{debitos.map((x, i) => <li key={i}><span>{x.texto}</span><b className="menos">− {reais(x.valor)}</b></li>)}</ul>;
+
+// Os termos de renovação já assinados, para baixar.
+export const Renovacoes = ({ l }) => l.renovacoes.map((r) => r.assinado_id && <a key={r.id} className="botao claro" href={`/api/arquivos/${r.assinado_id}?baixar=1`} download>Baixar a renovação de {dataBR(r.inicio)}</a>);
 
 export const Foto = ({ id, tipo }) => id ? <img className="foto" src={`/api/arquivos/${id}`} alt="" />
   : <div className="foto vazia" aria-hidden="true"><svg viewBox="0 0 48 48" width="56">{tipo === 'box'

@@ -44,19 +44,30 @@ export function contaLuz({ anterior, atual, desde, ate, cota, preco }) {
   return { usado, cota: cota * meses, extra, valor: Math.round(extra * preco * 100) };
 }
 
+// Contrato renovado: os meses antes do novo prazo continuam com o valor antigo.
+export const valorNoMes = (l, de) => (l.valor_antes && de < somaMeses(l.inicio, l.meses_antes) ? l.valor_antes : l.valor_centavos);
+// A renovação começa quando o prazo acaba. Se ele já acabou, começa no próximo vencimento, para não mudar o que já passou.
+export function mesesAteRenovar({ inicio, meses }, dia = hoje()) {
+  while (somaMeses(inicio, meses) < dia) meses++;
+  return meses;
+}
+
 // Multa por sair antes: proporcional aos dias que faltam (Lei 8.245, art. 4º).
-export function multaSaida({ inicio, meses, multa_centavos }, saida) {
+// Em contrato renovado, vale o prazo novo. A multa nunca passa da cheia.
+export function multaSaida({ inicio, meses, multa_centavos, meses_antes = 0 }, saida) {
   const fim = somaMeses(inicio, meses);
+  const total = dias(somaMeses(inicio, meses_antes), fim);
   const faltam = Math.max(0, dias(saida, fim));
-  return { fim, faltam, valor: Math.round((multa_centavos * faltam) / dias(inicio, fim)) };
+  return { fim, faltam, valor: Math.round((multa_centavos * Math.min(faltam, total)) / total) };
 }
 
 // Aluguéis que a pessoa ainda vai usar até a saída e que o app não criou (ele só cria 35 dias à frente).
-function alugueisQueFaltam({ inicio, valor_centavos }, cobrancas, saida) {
-  if (!valor_centavos) return [];
+function alugueisQueFaltam(locacao, cobrancas, saida) {
+  const { inicio } = locacao;
+  if (!locacao.valor_centavos) return [];
   const existentes = new Set(cobrancas.filter((c) => c.tipo === 'aluguel').map((c) => c.vencimento));
   return mesesDeAluguel(inicio, somaDias(saida, 31)).filter((m) => m.de < saida && !existentes.has(m.vencimento))
-    .map((m) => ({ tipo: 'aluguel', situacao: 'aberta', descricao: nomeAluguel(m), periodo_inicio: m.de, periodo_fim: m.ate, vencimento: m.vencimento, valor_centavos }));
+    .map((m) => ({ tipo: 'aluguel', situacao: 'aberta', descricao: nomeAluguel(m), periodo_inicio: m.de, periodo_fim: m.ate, vencimento: m.vencimento, valor_centavos: valorNoMes(locacao, m.de) }));
 }
 
 export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos = 0, semMulta = false, dia = hoje() }) {
@@ -71,8 +82,9 @@ export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos =
     const total = dias(c.periodo_inicio, c.periodo_fim);
     const usados = Math.min(total, Math.max(0, dias(c.periodo_inicio, saida)));
     if (c.situacao === 'aberta' && usados > 0) {
-      const valor = usados === total ? valorHoje(c, atrasoAte) : Math.round((c.valor_centavos * usados) / total);
-      debitos.push({ texto: usados === total ? `${c.descricao} em aberto` : `${c.descricao}: ${usados} dias usados`, valor });
+      const cheio = usados === total;
+      const valor = cheio ? valorHoje(c, atrasoAte) : Math.round((c.valor_centavos * usados) / total);
+      debitos.push({ texto: cheio ? `${c.descricao} em aberto${valor > c.valor_centavos ? ', com multa e juros' : ''}` : `${c.descricao}: ${usados} dias usados`, valor });
     }
     if (c.situacao === 'paga' && usados < total) {
       creditos.push({ texto: `${c.descricao} pago e não usado`, valor: Math.round((c.valor_centavos * (total - usados)) / total) });

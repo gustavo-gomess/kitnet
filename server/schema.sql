@@ -118,6 +118,8 @@ create table if not exists leituras (
 alter table cobrancas add column if not exists origem_id int references cobrancas(id);
 -- Resultado do acerto de saída: positivo = devolver para a pessoa; negativo = ela ficou devendo.
 alter table locacoes add column if not exists saldo_saida_centavos int;
+-- As linhas dessa conta, para explicar o valor depois de encerrar.
+alter table locacoes add column if not exists conta_saida jsonb;
 -- Avisos automáticos pelo WhatsApp: cada um sai uma vez só.
 create table if not exists avisos (
   chave text primary key,
@@ -125,3 +127,32 @@ create table if not exists avisos (
 );
 -- A pessoa avisou que pagou, mas o gestor não achou o dinheiro no banco.
 alter table cobrancas add column if not exists nao_caiu_em timestamptz;
+
+-- Renovação: um termo novo, assinado como o contrato. "desde" conta os meses do início da locação até o novo prazo.
+alter table locacoes add column if not exists quer_renovar text check (quer_renovar in ('sim','nao'));
+alter table locacoes add column if not exists meses_antes int not null default 0;
+alter table locacoes add column if not exists valor_antes int;
+create table if not exists renovacoes (
+  id serial primary key,
+  locacao_id int not null references locacoes(id),
+  situacao text not null default 'assinar' check (situacao in ('assinar','conferir','ativa','cancelada')),
+  desde int not null,
+  inicio date not null,
+  meses int not null,
+  valor_centavos int not null check (valor_centavos > 0),
+  multa_centavos int not null,
+  contrato_texto text,
+  contrato_id text references arquivos(id),
+  assinado_id text references arquivos(id),
+  dono_assinou boolean not null default false,
+  motivo text,
+  criado_em timestamptz not null default now()
+);
+create unique index if not exists uma_renovacao_aberta on renovacoes (locacao_id) where situacao in ('assinar','conferir');
+-- O dono já devolveu o que sobrou do caução.
+alter table locacoes add column if not exists devolvido_em date;
+-- O que foi mandado pelo WhatsApp. Com "erro", a mensagem não saiu e o app tenta de novo.
+alter table avisos add column if not exists celular text;
+alter table avisos add column if not exists modelo text;
+alter table avisos add column if not exists valores jsonb;
+alter table avisos add column if not exists erro text;

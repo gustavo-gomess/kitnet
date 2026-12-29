@@ -24,7 +24,10 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Confere o valor recebido com o cobrado no dia do pagamento. Se veio a menos, o app pode cobrar só a diferença
 - Anota o medidor de luz uma vez por mês, e o app cobra só o que passou da cota
 - Faz a conta da saída: multa proporcional, dias usados, consertos e saldo do caução. Dá para simular uma data futura, e o valor a devolver fica guardado depois de encerrar
+- Renova o contrato pelo app: 60 dias antes do fim, a pessoa diz se quer continuar. O gestor escolhe prazo e valor, ela assina como no primeiro contrato, e o valor novo vale a partir do novo prazo
+- Marca que já devolveu o caução de quem saiu
 - Baixa o relatório do mês para a contadora em PDF ou planilha
+- Acompanha a evolução em Mais > Evolução dos aluguéis: recebido por mês e por unidade, quantas estão alugadas, o que falta receber e contratos no fim do prazo. Também em PDF
 - Troca a própria senha em Mais > Trocar minha senha
 
 ## Rodar no computador
@@ -34,6 +37,7 @@ Precisa só do [Node.js](https://nodejs.org) 20.12 ou mais novo.
 ```
 npm install
 npm run exemplo   # cria dados inventados (apaga o banco local)
+                  # para um ano inteiro de movimento: npm run exemplo -- ano
 npm run dev       # monta as telas e liga em http://localhost:3000
 ```
 
@@ -66,6 +70,7 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - O aluguel vence no mesmo dia do início, depois de cada mês usado.
 - Atraso no aluguel: 2% de multa e 1% de juros ao mês, por dia.
 - Sair antes: multa cheia × dias que faltam ÷ dias do contrato. Pode ser descontada do caução.
+- Renovação: o novo prazo começa quando o atual termina. Se ele já terminou, começa no próximo vencimento. A multa por sair antes passa a contar só o novo prazo e nunca passa da cheia.
 - Na kitnet, o caução é de no máximo 3 aluguéis.
 - Luz: cada unidade pode ter uma cota de kWh por mês incluída. Vale a cota que estava na unidade quando o contrato foi criado; mudar a unidade depois não altera contratos já feitos. O que passar é cobrado à parte, no vencimento do próximo aluguel que ainda não tem conta de luz e que esteja a 5 dias ou mais. Cota não usada não acumula.
 - Caução não entra como receita. O que for descontado dele na saída entra.
@@ -78,6 +83,7 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - Kitnet pede RG ou CNH e comprovante de renda. Box pede só RG ou CNH.
 - Cada kitnet com cota de luz tem um medidor próprio. Sem ele não dá para saber quem usou o quê.
 - Água não é cobrada à parte.
+- Na renovação, o app aceita qualquer valor de aluguel. O advogado precisa dizer de quanto em quanto tempo ele pode mudar e conferir o texto do termo de renovação.
 - Se a pessoa sai e recebe de volta parte de um aluguel já pago, o relatório do mês em que ela pagou continua com o valor cheio. Pergunte à contadora como registrar essa devolução.
 - A cláusula de luz separa essa despesa do aluguel. Peça para o advogado conferir junto com as regras de energia solar (Lei 14.300).
 - Os textos dos contratos são **modelos**. Um advogado precisa revisar antes do uso. Dá para mudar em Mais > Texto dos contratos. Um campo salvo vazio volta ao modelo.
@@ -92,18 +98,32 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 
 **Sem configurar (padrão):** o gestor toca em um botão e a mensagem pronta abre no WhatsApp dele.
 
-**Automático:** usa a API oficial da Meta, com um chip só para isso. Entre 9h e 20h, o app manda um aviso até 5 dias antes de vencer e outro se atrasar. Cada um sai uma vez por conta. Também avisa quando o pedido é aprovado. O servidor precisa ficar ligado, então não use o plano grátis do Render.
+**Automático:** usa a API oficial da Meta, com um chip só para isso. Entre 9h e 20h, o app manda um aviso até 5 dias antes de vencer, outro se atrasar, a pergunta sobre a renovação até 30 dias antes do fim do contrato e um resumo do dia para o gestor. Cada um sai uma vez. Aprovação, contrato, pagamento recebido e resposta a problema são avisados na hora. Se a Meta recusar uma mensagem, o app tenta de novo, e o motivo aparece em Mais > Avisos pelo WhatsApp. O servidor precisa ficar ligado, então não use o plano grátis do Render.
 
 1. No painel da Meta, crie um app com WhatsApp, cadastre o número do chip e uma forma de pagamento.
-2. Crie três modelos em português (BR), categoria **utilidade**, com estes nomes e estas variáveis, nesta ordem:
+2. Crie estes modelos em português (BR), categoria **utilidade**, com estes nomes e estas variáveis, nesta ordem:
 
 | Nome | Texto sugerido |
 | --- | --- |
 | `conta_vencendo` | Oi, {{1}}! Sua conta "{{2}}", de {{3}}, vence em {{4}}. Para pagar, abra o app do aluguel. |
 | `conta_atrasada` | Oi, {{1}}! A conta "{{2}}" está em {{3}} e venceu em {{4}}. Se já pagou, avise pelo app do aluguel. |
+| `pagamento_recebido` | Oi, {{1}}! Recebemos seu pagamento: "{{2}}", {{3}}. Obrigado! O registro fica no app do aluguel. |
+| `pagamento_nao_achado` | Oi, {{1}}! Ainda não achamos o pagamento da conta "{{2}}", de {{3}}. Confira no app do aluguel. |
 | `pedido_aprovado` | Oi, {{1}}! Seu pedido para {{2}} foi aprovado. Abra o app do aluguel para assinar o contrato. |
+| `pedido_encerrado` | Oi, {{1}}! Seu pedido para {{2}} não foi aprovado. O motivo está no app do aluguel. |
+| `assinar_de_novo` | Oi, {{1}}! O contrato de {{2}} precisa ser assinado de novo. Abra o app do aluguel para ver. |
+| `contrato_confirmado` | Oi, {{1}}! O contrato de {{2}} está confirmado e vale até {{3}}. Ele fica guardado no app do aluguel. |
+| `contrato_terminando` | Oi, {{1}}! O contrato de {{2}} termina em {{3}}. Abra o app do aluguel para ver o que fazer. |
+| `renovacao_pronta` | Oi, {{1}}! A renovação de {{2}} está pronta, por {{3}} por mês. Abra o app do aluguel para ler e assinar. |
+| `problema_respondido` | Oi, {{1}}! O dono respondeu seu aviso sobre "{{2}}". Abra o app do aluguel para ler. |
+| `resumo_do_dia` | Oi, {{1}}! Para resolver hoje no app do aluguel: {{2}}. Abra o app para ver. |
+
+   A Meta pede um exemplo para cada variável. Se ela classificar algum como marketing, a mensagem pode custar mais. Por isso os textos só informam, e a pergunta sobre renovar fica dentro do app.
 
 3. Preencha `WHATSAPP_TOKEN` (permanente) e `WHATSAPP_NUMERO_ID`.
+4. No app, abra Mais > Avisos pelo WhatsApp e toque em "Mandar um teste para mim". O celular do gestor precisa ser outro número, diferente do chip de serviço.
+
+"Aceita" quer dizer que a Meta recebeu a mensagem. O app não sabe se ela chegou ao celular.
 
 A API tem custo por mensagem entregue. Confira o preço atual no site da Meta. Bibliotecas não oficiais ficaram de fora porque o número pode ser bloqueado. O app não lê as respostas que chegarem nesse número.
 

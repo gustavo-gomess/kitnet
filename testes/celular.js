@@ -33,7 +33,7 @@ if (cmd === 'assinar') { // faz as vezes do Gov.br: marca o PDF como assinado, s
   let avisos = [], n = 0;
   p.on('download', async (d) => { const f = `${PASTA}/${d.suggestedFilename()}`; await d.saveAs(f); avisos.push(`O celular baixou um arquivo: ${f}`); });
   p.on('pageerror', (e) => avisos.push(`ERRO NO APP: ${e.message}`));
-  ctx.on('page', async (nova) => { if (nova !== p) { await new Promise((ok) => setTimeout(ok, 300)); avisos.push(`Abriu outro site: ${nova.url()} (fechado, volte ao app)`); await nova.close().catch(() => {}); } });
+  ctx.on('page', async (nova) => { if (nova !== p) { await new Promise((ok) => setTimeout(ok, 300)); avisos.push(nova.url().startsWith(new URL(inicio).origin) ? `DEFEITO: abriu uma janela sem botão de voltar: ${nova.url()}` : `Abriu outro site: ${nova.url()} (fechado, volte ao app)`); await nova.close().catch(() => {}); } });
   const achar = async (t) => {
     const exato = { name: t, exact: true };
     for (const l of [p.getByRole('button', exato), p.getByRole('radio', exato), p.getByRole('link', exato), p.getByRole('button', { name: t }), p.getByRole('link', { name: t }), p.getByText(t)]) if (await l.count()) return l.first();

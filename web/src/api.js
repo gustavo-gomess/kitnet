@@ -10,6 +10,7 @@ export async function api(caminho, { metodo, corpo, arquivo } = {}) {
     throw new Error('Sem internet. Confira a conexão e tente de novo.');
   }
   const j = await r.json().catch(() => null);
+  if (r.status === 401 && caminho !== '/entrar') dispatchEvent(new Event('sessao-caiu')); // main.jsx mostra a tela de entrar
   if (!r.ok || j === null) throw Object.assign(new Error(j?.erro ?? 'O app está acordando. Espere um minuto e tente de novo.'), { status: r.status, campo: j?.campo });
   return j;
 }
@@ -37,6 +38,7 @@ export async function prepararArquivo(f) {
 
 export const reais = (c) => ((c ?? 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const dataBR = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
+export const maisNovaPrimeiro = (a, b) => (a.paga_em === b.paga_em ? b.id - a.id : a.paga_em < b.paga_em ? 1 : -1);
 export const hoje = () => new Date().toLocaleDateString('en-CA');
 // "1.200,00", "1.200" e "800.50" valem. O que não é número vira NaN, e o servidor recusa.
 export function centavos(s) {
