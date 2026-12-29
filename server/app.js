@@ -23,6 +23,7 @@ async function senhaCerta(s, guardada) {
 
 class Aviso extends Error { constructor(texto, status = 400, campo) { super(texto); this.status = status; this.campo = campo; } }
 const exige = (cond, texto, status, campo) => { if (!cond) throw new Aviso(texto, status, campo); };
+const SENHA = /^\d{6}$/; // a tela de entrar só aceita 6 números
 const numeros = (s) => String(s ?? '').replace(/\D/g, '');
 const texto = (s, max = 500) => String(s ?? '').trim().slice(0, max);
 const centavos = (n, rotulo, min = 0) => { exige(Number.isInteger(n) && n >= min && n <= 100_000_000, `Confira o valor: ${rotulo}.`); return n; };
@@ -38,6 +39,7 @@ function tipoReal(b) {
   if (b.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
   return null;
 }
+const EXTENSAO = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 const pdfAssinado = (b) => b.includes('/ByteRange') && b.includes('/Contents');
 
 export function criarApp(db) {
@@ -81,20 +83,27 @@ export function criarApp(db) {
     const senha = String(req.body.senha ?? '');
     exige(nome.length >= 3, 'Escreva seu nome completo.', 400, 'nome');
     exige(/^\d{10,11}$/.test(celular), 'Confira o celular. Escreva o DDD e o número.', 400, 'celular');
-    exige(/^\d{6}$/.test(senha), 'A senha precisa ter 6 números.', 400, 'senha');
+    exige(SENHA.test(senha), 'A senha precisa ter 6 números.', 400, 'senha');
     const [u] = await q("insert into usuarios (papel, nome, celular, senha_hash) values ('inquilino',$1,$2,$3) on conflict (celular) do nothing returning id", [nome, celular, await hashSenha(senha)]);
     exige(u, 'Esse celular já tem cadastro. Toque em "Já tenho cadastro" para entrar.', 409, 'celular');
     await abrirSessao(res, u.id);
     res.json({ ok: true });
   });
 
-  app.post('/api/entrar', async (req, res) => {
-    const [u] = await q('select *, coalesce(bloqueado_ate > now(), false) as bloqueado from usuarios where celular = $1', [numeros(req.body.celular)]);
+  // Confere a senha, conta os erros e bloqueia por 15 minutos no quinto. Devolve a pessoa só se a senha estiver certa.
+  async function conferirSenha(celular, senha) {
+    const [u] = await q('select *, coalesce(bloqueado_ate > now(), false) as bloqueado from usuarios where celular = $1', [celular]);
     exige(!u?.bloqueado, 'Muitas tentativas. Espere 15 minutos e tente de novo.', 429);
-    const certa = u && (await senhaCerta(String(req.body.senha ?? ''), u.senha_hash));
+    const certa = u && (await senhaCerta(String(senha ?? ''), u.senha_hash));
     if (u && !certa) await q("update usuarios set erros = case when erros >= 4 then 0 else erros + 1 end, bloqueado_ate = case when erros >= 4 then now() + interval '15 minutes' end where id = $1", [u.id]);
-    exige(certa, 'Celular ou senha errados. Confira e tente de novo.', 401);
+    if (!certa) return null;
     await q('update usuarios set erros = 0, bloqueado_ate = null where id = $1', [u.id]);
+    return u;
+  }
+
+  app.post('/api/entrar', async (req, res) => {
+    const u = await conferirSenha(numeros(req.body.celular), req.body.senha);
+    exige(u, 'Celular ou senha errados. Confira e tente de novo.', 401);
     await abrirSessao(res, u.id);
     res.json({ papel: u.papel });
   });
@@ -103,6 +112,18 @@ export function criarApp(db) {
     const t = cookie(req);
     if (t) await q('delete from sessoes where token_hash = $1', [sha(t)]);
     res.clearCookie('sessao', { path: '/' }).json({ ok: true });
+  });
+
+  app.put('/api/senha', logado, async (req, res) => {
+    const nova = String(req.body.nova ?? '');
+    exige(SENHA.test(nova), 'A senha nova precisa ter 6 números.', 400, 'nova');
+    exige(await conferirSenha(req.eu.celular, req.body.atual), 'A senha atual está errada. Confira e tente de novo.', 400, 'atual');
+    const hash = await hashSenha(nova);
+    await tx(async (fn) => {
+      await fn('update usuarios set senha_hash = $2 where id = $1', [req.eu.id, hash]);
+      await fn('delete from sessoes where usuario_id = $1 and token_hash <> $2', [req.eu.id, sha(cookie(req))]);
+    });
+    res.json({ ok: true });
   });
 
   // ---------- arquivos (documentos, fotos, contratos) ----------
@@ -138,17 +159,25 @@ export function criarApp(db) {
     const valor = centavos(b.valor_centavos, 'aluguel', 1);
     const caucao = centavos(b.caucao_centavos, 'caução');
     exige(b.tipo !== 'kitnet' || caucao <= valor * 3, 'Na kitnet, o caução pode ser de no máximo 3 aluguéis.');
-    const cota = b.cota_kwh ?? null;
-    exige(cota === null || (Number.isInteger(cota) && cota >= 0 && cota <= 100000), 'Confira a luz incluída. Escreva só o número de kWh.');
+    const luz = String(b.cota_kwh ?? '').trim();
+    exige(/^\d{0,5}$/.test(luz), 'Confira a luz incluída. Escreva só o número inteiro de kWh, sem letras nem vírgula. Exemplo: 100.');
+    const cota = luz === '' ? null : Number(luz);
     return [b.tipo, nome, texto(b.descricao), valor, caucao, Boolean(b.oculta), cota];
   };
+  const nomeLivre = (lista, nome, id) => exige(!lista.some((u) => u.id !== id && u.nome.toLowerCase() === nome.toLowerCase()), `Já existe uma unidade chamada "${nome}". Escolha outro nome.`, 409);
   app.post('/api/unidades', gestor, async (req, res) => {
-    res.json((await q('insert into unidades (tipo,nome,descricao,valor_centavos,caucao_centavos,oculta,cota_kwh) values ($1,$2,$3,$4,$5,$6,$7) returning *', dadosUnidade(req.body)))[0]);
+    const dados = dadosUnidade(req.body);
+    nomeLivre(await q('select id, nome from unidades'), dados[1]);
+    res.json((await q('insert into unidades (tipo,nome,descricao,valor_centavos,caucao_centavos,oculta,cota_kwh) values ($1,$2,$3,$4,$5,$6,$7) returning *', dados))[0]);
   });
   app.put('/api/unidades/:id', gestor, async (req, res) => {
-    const [u] = await q('update unidades set tipo=$1,nome=$2,descricao=$3,valor_centavos=$4,caucao_centavos=$5,oculta=$6,cota_kwh=$7 where id=$8 returning *', [...dadosUnidade(req.body), req.params.id]);
-    exige(u, 'Unidade não encontrada.', 404);
-    res.json(u);
+    const dados = dadosUnidade(req.body);
+    const lista = await q(SQL_UNIDADE);
+    const atual = lista.find((u) => u.id === Number(req.params.id));
+    exige(atual, 'Unidade não encontrada.', 404);
+    nomeLivre(lista, dados[1], atual.id);
+    exige(atual.livre || atual.tipo === dados[0], 'Não dá para trocar entre kitnet e box agora: esta unidade tem um aluguel ou pedido em andamento. Troque depois que ele terminar.', 409);
+    res.json((await q('update unidades set tipo=$1,nome=$2,descricao=$3,valor_centavos=$4,caucao_centavos=$5,oculta=$6,cota_kwh=$7 where id=$8 returning *', [...dados, atual.id]))[0]);
   });
   app.put('/api/unidades/:id/foto', gestor, corpoArquivo[1], async (req, res) => {
     temArquivo(req);
@@ -159,7 +188,9 @@ export function criarApp(db) {
   });
 
   // ---------- locações ----------
-  const SQL_LOCACAO = `select l.*, u.nome as unidade, u.tipo, u.descricao as unidade_descricao, u.valor_centavos as unidade_valor, u.caucao_centavos as unidade_caucao, coalesce(l.cota_kwh, u.cota_kwh) as cota,
+  // Luz: antes do contrato mostra a cota da unidade; depois dele vale só a que foi combinada (vazia = não cobra).
+  const SQL_LOCACAO = `select l.*, u.nome as unidade, u.tipo, u.descricao as unidade_descricao, u.valor_centavos as unidade_valor, u.caucao_centavos as unidade_caucao, u.cota_kwh as unidade_cota,
+    case when l.situacao in ('documentos','analise') then u.cota_kwh else l.cota_kwh end as cota,
     p.nome as inquilino, p.celular, p.cpf from locacoes l join unidades u on u.id = l.unidade_id join usuarios p on p.id = l.inquilino_id`;
   async function locacao(req, situacoes) {
     const [l] = await q(`${SQL_LOCACAO} where l.id = $1`, [Number(req.params.id) || 0]);
@@ -167,6 +198,8 @@ export function criarApp(db) {
     exige(!situacoes || situacoes.includes(l.situacao), 'Essa etapa já passou. Atualize a tela.', 409);
     return l;
   }
+  // Contratos guardados agora. Trava a locação, para dois envios juntos não deixarem arquivo esquecido.
+  const contratosDe = async (fn, id) => (await fn('select contrato_id, assinado_id, final_id from locacoes where id=$1 for update', [id]))[0];
   async function detalhes(l) {
     await gerarCobrancas();
     const [cobrancas, documentos, reclamacoes, leituras] = [
@@ -236,11 +269,12 @@ export function criarApp(db) {
   // desistir (inquilino) ou recusar (gestor), antes de a locação começar
   app.post('/api/locacoes/:id/cancelar', logado, async (req, res) => {
     const l = await locacao(req, ['documentos', 'analise', 'assinar', 'conferir']);
-    const motivo = req.eu.papel === 'gestor' ? texto(req.body.motivo, 300) || 'O pedido não foi aprovado.' : 'Você desistiu do pedido.';
+    const motivo = req.eu.papel === 'gestor' ? texto(req.body.motivo, 300) || 'O pedido não foi aprovado.' : 'Você desistiu do pedido. Os documentos que você enviou foram apagados.';
     await tx(async (fn) => {
+      const antes = await contratosDe(fn, l.id);
       await fn("update locacoes set situacao='recusada', motivo=$2, contrato_id=null, contrato_texto=null, assinado_id=null, final_id=null where id=$1", [l.id, motivo]);
       // LGPD: sem locação, não há motivo para guardar os documentos.
-      await fn('delete from arquivos where id in (select arquivo_id from documentos where locacao_id=$1) or id in ($2,$3)', [l.id, l.contrato_id, l.assinado_id]);
+      await fn('delete from arquivos where id in (select arquivo_id from documentos where locacao_id=$1) or id in ($2,$3,$4)', [l.id, antes.contrato_id, antes.assinado_id, antes.final_id]);
     });
     res.json({ ok: true });
   });
@@ -249,19 +283,22 @@ export function criarApp(db) {
     const l = await locacao(req, ['analise', 'assinar']);
     const b = req.body;
     exige(calc.dataValida(b.inicio), 'Confira a data de início.');
-    exige(Number.isInteger(b.meses) && b.meses >= 1 && b.meses <= 60, 'O prazo deve ser de 1 a 60 meses.');
-    const termos = { ...l, inicio: b.inicio, meses: b.meses, valor_centavos: centavos(b.valor_centavos, 'aluguel', 1), caucao_centavos: centavos(b.caucao_centavos, 'caução'), multa_centavos: centavos(b.multa_centavos, 'multa'), cota_kwh: l.cota };
+    exige(Number.isInteger(b.meses) && b.meses >= 1 && b.meses <= 60, 'Escreva o prazo em meses inteiros, de 1 a 60. Exemplo: 6.');
+    const termos = { ...l, inicio: b.inicio, meses: b.meses, valor_centavos: centavos(b.valor_centavos, 'aluguel', 1), caucao_centavos: centavos(b.caucao_centavos, 'caução'), multa_centavos: centavos(b.multa_centavos, 'multa'), cota_kwh: l.unidade_cota };
     exige(l.tipo !== 'kitnet' || termos.caucao_centavos <= termos.valor_centavos * 3, 'Na kitnet, o caução pode ser de no máximo 3 aluguéis.');
     const ajustes = await lerAjustes();
     exige(ajustes.nome && ajustes.documento, 'Antes, preencha seu nome e CPF em Mais > Meus dados. Eles entram no contrato.');
-    exige(l.cota === null || Number(ajustes.luz_preco) > 0, 'Antes, preencha o preço do kWh em Mais > Meus dados. Ele entra no contrato.');
+    exige(termos.cota_kwh === null || Number(ajustes.luz_preco) > 0, 'Antes, preencha o preço do kWh em Mais > Meus dados. Ele entra no contrato.');
+    if (b.so_conferir) return res.json({ ok: true }); // a tela mostra o resumo antes de criar
     const contrato = preencher(ajustes[`modelo_${l.tipo}`], { ajustes, usuario: { nome: l.inquilino, cpf: l.cpf, celular: l.celular }, unidade: { nome: l.unidade, descricao: l.unidade_descricao }, locacao: termos });
     const doc = await contratoPDF(contrato);
     await tx(async (fn) => {
+      const antes = await contratosDe(fn, l.id);
       const id = await guardar(l.inquilino_id, doc, `contrato-${l.unidade}.pdf`, { fn });
-      await fn("update locacoes set situacao='assinar', inicio=$2, meses=$3, valor_centavos=$4, caucao_centavos=$5, multa_centavos=$6, contrato_id=$7, contrato_texto=$8, cota_kwh=$9 where id=$1",
-        [l.id, termos.inicio, termos.meses, termos.valor_centavos, termos.caucao_centavos, termos.multa_centavos, id, contrato, l.cota]);
-      if (l.contrato_id) await fn('delete from arquivos where id=$1', [l.contrato_id]);
+      await fn("update locacoes set situacao='assinar', inicio=$2, meses=$3, valor_centavos=$4, caucao_centavos=$5, multa_centavos=$6, contrato_id=$7, contrato_texto=$8, cota_kwh=$9, assinado_id=null, final_id=null where id=$1",
+        [l.id, termos.inicio, termos.meses, termos.valor_centavos, termos.caucao_centavos, termos.multa_centavos, id, contrato, termos.cota_kwh]);
+      // O contrato mudou: o antigo e as assinaturas dele não valem mais.
+      await fn('delete from arquivos where id in ($1,$2,$3)', [antes.contrato_id, antes.assinado_id, antes.final_id]);
     });
     if (zapLigado()) await avisar(`aprovado-${l.id}`, l.celular, 'pedido_aprovado', [l.inquilino.split(' ')[0], l.unidade]);
     res.json({ ok: true });
@@ -274,21 +311,34 @@ export function criarApp(db) {
       exige(tipoReal(req.body) === 'application/pdf', 'Isso é uma foto. Escolha o contrato que você baixou do site do Gov.br.');
       exige(pdfAssinado(req.body), 'Esse contrato ainda está sem assinatura. Assine no Gov.br, toque em "Baixar arquivo assinado" e envie esse arquivo.');
     }
-    const id = await guardar(l.inquilino_id, req.body, 'contrato-assinado', {});
-    await q("update locacoes set situacao='conferir', assinado_id=$2 where id=$1", [l.id, id]);
+    await tx(async (fn) => {
+      const antes = await contratosDe(fn, l.id);
+      const id = await guardar(l.inquilino_id, req.body, `contrato-assinado${EXTENSAO[tipoReal(req.body)]}`, { fn });
+      await fn("update locacoes set situacao='conferir', assinado_id=$2 where id=$1", [l.id, id]);
+      await fn('delete from arquivos where id=$1', [antes.assinado_id]);
+    });
     res.json({ ok: true });
   });
   app.post('/api/locacoes/:id/devolver', gestor, async (req, res) => {
     const l = await locacao(req, ['conferir']);
-    await q("update locacoes set situacao='assinar', motivo=$2 where id=$1", [l.id, texto(req.body.motivo, 300) || 'O contrato precisa ser assinado de novo.']);
+    await tx(async (fn) => {
+      const antes = await contratosDe(fn, l.id);
+      await fn("update locacoes set situacao='assinar', motivo=$2, final_id=null where id=$1", [l.id, texto(req.body.motivo, 300) || 'O contrato precisa ser assinado de novo.']);
+      // As duas assinaturas eram do contrato devolvido. Sem apagar, ele seria baixado no lugar do novo.
+      await fn('delete from arquivos where id=$1', [antes.final_id]);
+    });
     res.json({ ok: true });
   });
   // contrato final, com a assinatura do dono também
   app.put('/api/locacoes/:id/final', gestor, corpoArquivo[1], async (req, res) => {
     temArquivo(req);
     const l = await locacao(req, ['conferir', 'ativa']);
-    const id = await guardar(l.inquilino_id, req.body, 'contrato-final');
-    await q('update locacoes set final_id=$2 where id=$1', [l.id, id]);
+    await tx(async (fn) => {
+      const antes = await contratosDe(fn, l.id);
+      const id = await guardar(l.inquilino_id, req.body, `contrato-final${EXTENSAO[tipoReal(req.body)]}`, { fn });
+      await fn('update locacoes set final_id=$2 where id=$1', [l.id, id]);
+      await fn('delete from arquivos where id=$1', [antes.final_id]);
+    });
     res.json({ ok: true });
   });
   app.post('/api/locacoes/:id/ativar', gestor, async (req, res) => {
@@ -305,8 +355,16 @@ export function criarApp(db) {
   async function contaSaida(l, b) {
     const saida = b.data || calc.hoje();
     exige(calc.dataValida(saida) && saida >= l.inicio, 'A data de saída não pode ser antes do início do contrato.');
+    // ausente vale zero; o que veio e não é número dá erro. O GET manda texto, o POST manda número.
+    const lido = (v, rotulo) => {
+      const n = v === undefined ? 0 : /^\d+$/.test(v) ? Number(v) : NaN;
+      exige(!Number.isNaN(n), `Não entendi o valor de ${rotulo}. Digite só o número, como 100,50, ou deixe em branco.`);
+      return centavos(n, rotulo);
+    };
+    const rendimento = lido(b.rendimento, 'rendimento');
+    const danos = lido(b.danos, 'consertos');
     const cobrancas = await q('select * from cobrancas where locacao_id=$1 order by vencimento', [l.id]);
-    return { saida, ...calc.acertoSaida({ locacao: l, cobrancas, saida, rendimento: centavos(Number(b.rendimento) || 0, 'rendimento'), danos: centavos(Number(b.danos) || 0, 'consertos'), semMulta: b.semMulta === true || b.semMulta === 'true' }) };
+    return { saida, ...calc.acertoSaida({ locacao: l, cobrancas, saida, rendimento, danos, semMulta: b.semMulta === true || b.semMulta === 'true' }) };
   }
   app.get('/api/locacoes/:id/saida', logado, async (req, res) => {
     const l = await locacao(req, ['ativa']);
@@ -319,12 +377,11 @@ export function criarApp(db) {
     const externas = await q("select asaas_id from cobrancas where locacao_id=$1 and situacao='aberta' and asaas_id is not null", [l.id]);
     await tx(async (fn) => {
       await fn("update cobrancas set situacao='cancelada' where locacao_id=$1 and situacao='aberta'", [l.id]);
-      const retido = Math.min(c.totalDebitos, c.totalCreditos);
       const novo = (valor, venc, paga) => fn("insert into cobrancas (locacao_id,tipo,descricao,vencimento,valor_centavos,situacao,paga_em,valor_pago_centavos,forma) values ($1,'acerto',$2,$3,$4,$5,$6,$7,$8)",
         [l.id, paga ? 'Acerto de saída' : 'Falta do acerto de saída', venc, valor, paga ? 'paga' : 'aberta', paga ? c.saida : null, paga ? valor : null, paga ? 'descontado do caução' : null]);
-      if (retido > 0) await novo(retido, c.saida, true);
+      if (c.retido > 0) await novo(c.retido, c.saida, true);
       if (c.saldo < 0) await novo(-c.saldo, calc.somaDias(c.saida, 7), false);
-      await fn("update locacoes set situacao='encerrada', encerrada_em=$2 where id=$1", [l.id, c.saida]);
+      await fn("update locacoes set situacao='encerrada', encerrada_em=$2, saldo_saida_centavos=$3 where id=$1", [l.id, c.saida, c.saldo]);
     });
     for (const e of externas) if (asaas.asaasLigado()) await asaas.apagarCobranca(e.asaas_id).catch((err) => console.error(err.message));
     await gerarCobrancas();
@@ -342,7 +399,7 @@ export function criarApp(db) {
       for (const m of calc.mesesDeAluguel(l.inicio, ate)) {
         if (existentes.has(`${l.id}|${m.vencimento}`)) continue;
         await q(`insert into cobrancas (locacao_id,tipo,descricao,periodo_inicio,periodo_fim,vencimento,valor_centavos) values ($1,'aluguel',$2,$3,$4,$4,$5) on conflict do nothing`,
-          [l.id, `Aluguel de ${calc.dataBR(m.de).slice(0, 5)} a ${calc.dataBR(m.ate).slice(0, 5)}`, m.de, m.ate, l.valor_centavos]);
+          [l.id, calc.nomeAluguel(m), m.de, m.ate, l.valor_centavos]);
       }
     }
     if (asaas.asaasLigado()) await enviarAoAsaas();
@@ -411,7 +468,14 @@ export function criarApp(db) {
   });
   app.post('/api/cobrancas/:id/informar', logado, async (req, res) => {
     const c = await cobranca(req);
-    await q("update cobrancas set informada_em=now() where id=$1 and situacao='aberta'", [c.id]);
+    await q("update cobrancas set informada_em=now(), nao_caiu_em=null where id=$1 and situacao='aberta'", [c.id]);
+    res.json({ ok: true });
+  });
+  // a pessoa avisou que pagou, mas o dinheiro não chegou: a conta volta a esperar pagamento
+  app.post('/api/cobrancas/:id/nao-caiu', gestor, async (req, res) => {
+    const c = await cobranca(req);
+    const r = await q("update cobrancas set informada_em=null, nao_caiu_em=now() where id=$1 and situacao='aberta' and informada_em is not null returning id", [c.id]);
+    exige(r.length, 'Essa conta não está mais esperando você conferir. Abra a tela de novo para ver como ela ficou.', 409);
     res.json({ ok: true });
   });
   app.post('/api/cobrancas/:id/avisada', gestor, async (req, res) => {
@@ -422,7 +486,8 @@ export function criarApp(db) {
     const c = await cobranca(req);
     const data = req.body.data || calc.hoje();
     exige(calc.dataValida(data) && data <= calc.hoje(), 'Confira a data do pagamento.');
-    const valor = centavos(req.body.valor_centavos ?? calc.valorHoje(c, data), 'valor recebido', 1);
+    exige(req.body.valor_centavos !== null, 'Não entendi o valor recebido. Digite só o número, como 800,50.');
+    const valor = centavos(req.body.valor_centavos === undefined ? calc.valorHoje(c, data) : req.body.valor_centavos, 'valor recebido', 1);
     const falta = calc.valorHoje(c, data) - valor;
     await tx(async (fn) => {
       const r = await fn("update cobrancas set situacao='paga', paga_em=$2, valor_pago_centavos=$3, forma=$4 where id=$1 and situacao='aberta' returning id", [c.id, data, valor, texto(req.body.forma, 20) || 'Pix']);
@@ -451,7 +516,7 @@ export function criarApp(db) {
       await q('delete from cobrancas where id=$1', [falta.id]);
       if (falta.asaas_id && asaas.asaasLigado()) await asaas.apagarCobranca(falta.asaas_id).catch((e) => console.error(e.message));
     }
-    await q("update cobrancas set situacao='aberta', paga_em=null, valor_pago_centavos=null, forma=null, informada_em=null where id=$1 and situacao='paga'", [c.id]);
+    await q("update cobrancas set situacao='aberta', paga_em=null, valor_pago_centavos=null, forma=null, informada_em=null, nao_caiu_em=null where id=$1 and situacao='paga'", [c.id]);
     res.json({ ok: true });
   });
 
@@ -471,7 +536,7 @@ export function criarApp(db) {
   // ---------- luz ----------
   // Uma linha por locação ativa com cota. "ultima" é a leitura que serve de ponto de partida.
   const locacoesComLuz = async () => {
-    const lista = await q(`${SQL_LOCACAO} where l.situacao='ativa' and coalesce(l.cota_kwh, u.cota_kwh) is not null order by u.nome`);
+    const lista = await q(`${SQL_LOCACAO} where l.situacao='ativa' and l.cota_kwh is not null order by u.nome`);
     const ultimas = await q('select distinct on (locacao_id) *, preco::float8 as preco from leituras order by locacao_id, id desc');
     return lista.map((l) => {
       const ultima = ultimas.find((x) => x.locacao_id === l.id) ?? null;
@@ -482,7 +547,7 @@ export function criarApp(db) {
 
   app.post('/api/locacoes/:id/leitura', gestor, async (req, res) => {
     const l = await locacao(req, ['ativa']);
-    exige(l.cota !== null, 'Primeiro diga quanta luz está incluída, em Unidades.');
+    exige(l.cota !== null, 'O contrato deste inquilino não prevê cobrança de luz. A cota colocada na unidade só vale para contratos novos.');
     const { medidor, inicial } = req.body;
     const data = req.body.data || calc.hoje();
     exige(Number.isInteger(medidor) && medidor >= 0 && medidor <= 99_999_999, 'Escreva o número que aparece no medidor.');
@@ -503,12 +568,12 @@ export function criarApp(db) {
       if (req.body.simular) return conta;
       let cobrancaId = null;
       if (conta.valor > 0) {
-        // vence junto com o próximo aluguel, com pelo menos 5 dias para pagar
+        // vence junto com o próximo aluguel ainda sem conta de luz, com pelo menos 5 dias para pagar
+        const usados = new Set((await fn("select vencimento from cobrancas where locacao_id=$1 and tipo='luz'", [l.id])).map((x) => x.vencimento));
         let i = 1;
-        while (calc.somaMeses(l.inicio, i) < calc.somaDias(calc.hoje(), 5)) i++;
-        const [c] = await fn("insert into cobrancas (locacao_id,tipo,descricao,periodo_inicio,periodo_fim,vencimento,valor_centavos) values ($1,'luz',$2,$3,$4,$5,$6) on conflict do nothing returning id",
+        while (calc.somaMeses(l.inicio, i) < calc.somaDias(calc.hoje(), 5) || usados.has(calc.somaMeses(l.inicio, i))) i++;
+        const [c] = await fn("insert into cobrancas (locacao_id,tipo,descricao,periodo_inicio,periodo_fim,vencimento,valor_centavos) values ($1,'luz',$2,$3,$4,$5,$6) returning id",
           [l.id, `Luz a mais de ${calc.dataBR(ultima.data).slice(0, 5)} a ${calc.dataBR(data).slice(0, 5)}`, ultima.data, data, calc.somaMeses(l.inicio, i), conta.valor]);
-        exige(c, 'Já existe uma conta de luz para o próximo vencimento. Se foi engano, desfaça a última leitura.', 409);
         cobrancaId = c.id;
       }
       const [n] = await fn('insert into leituras (locacao_id,data,medidor,usado,cota,preco,cobranca_id) values ($1,$2,$3,$4,$5,$6,$7) returning id', [l.id, data, medidor, conta.usado, conta.cota, preco, cobrancaId]);
@@ -557,7 +622,9 @@ export function criarApp(db) {
   });
   app.put('/api/reclamacoes/:id', gestor, async (req, res) => {
     exige(['aberta', 'andamento', 'resolvida'].includes(req.body.situacao), 'Escolha a situação.');
-    await q('update reclamacoes set situacao=$2, resposta=$3 where id=$1', [Number(req.params.id) || 0, req.body.situacao, texto(req.body.resposta, 1000) || null]);
+    const resposta = texto(req.body.resposta, 1000);
+    exige(resposta || req.body.situacao !== 'andamento', 'Escreva a resposta para a pessoa e toque em Responder.', 400, 'resposta');
+    await q('update reclamacoes set situacao=$2, resposta=$3 where id=$1', [Number(req.params.id) || 0, req.body.situacao, resposta || null]);
     res.json({ ok: true });
   });
 
@@ -584,15 +651,37 @@ export function criarApp(db) {
     res.json({ senha });
   });
   app.get('/api/ajustes', gestor, async (_req, res) => res.json(await lerAjustes()));
+  const sem55 = (n) => (/^55\d{10,11}$/.test(n) ? n.slice(2) : n);
+  // Devolve a chave Pix do jeito que o banco espera, ou null se não parece uma chave.
+  function chavePix(v) {
+    const m = v.toLowerCase();
+    if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(m)) return m;
+    if (/^[!-?a-~]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(m) && m.length <= 77) return m;
+    if (!/^[\d\s().+/-]+$/.test(v)) return null;
+    const n = numeros(v);
+    if (calc.cpfValido(n) || n.length === 14) return n; // 11 números podem ser CPF ou celular: CPF válido vem primeiro
+    return /^[1-9]{2}9\d{8}$/.test(sem55(n)) ? `+55${sem55(n)}` : null;
+  }
   app.put('/api/ajustes', gestor, async (req, res) => {
+    const antes = await lerAjustes();
+    const novos = [];
+    // Confere tudo antes de gravar, para um erro no meio não salvar pela metade.
     for (const k of Object.keys(AJUSTES)) {
       if (typeof req.body[k] !== 'string') continue;
       let v = req.body[k].trim().slice(0, 20000);
-      if (k === 'whatsapp') { v = numeros(v); exige(!v || /^\d{10,11}$/.test(v), 'Confira o WhatsApp. Escreva o DDD e o número.'); }
-      if (k === 'luz_preco') { v = v.replace(',', '.'); exige(!v || (/^\d{1,2}(\.\d{1,4})?$/.test(v) && Number(v) > 0), 'Confira o preço do kWh. Exemplo: 0,95.', 400, 'luz_preco'); }
-      if (k === 'pix_chave') exige(v.length <= 77 && !/\s/.test(v), 'Confira a chave Pix. Ela não tem espaços.');
-      await q('insert into ajustes values ($1,$2) on conflict (chave) do update set valor=excluded.valor', [k, v]);
+      if (k === 'nome') exige(v || !antes.nome, 'Escreva seu nome completo. Ele aparece no contrato.', 400, k);
+      if (k === 'documento') {
+        const n = numeros(v);
+        exige(v ? calc.cpfValido(n) || n.length === 14 : !antes.documento, 'Confira o CPF ou CNPJ. O CPF tem 11 números e o CNPJ tem 14.', 400, k);
+        v = n.length === 14 ? n.replace(/(..)(...)(...)(....)(..)/, '$1.$2.$3/$4-$5') : n.replace(/(...)(...)(...)(..)/, '$1.$2.$3-$4'); // sai assim no contrato
+      }
+      if (k === 'whatsapp' && v) { v = sem55(numeros(v)); exige(/^\d{10,11}$/.test(v), 'Confira o WhatsApp. Escreva o DDD e o número. Exemplo: 11 90000-0001.', 400, k); }
+      if (k === 'luz_preco' && v) { v = v.replace(/^R\$\s*/i, '').replace(',', '.'); exige(/^\d(\.\d{1,4})?$/.test(v) && Number(v) > 0, 'Confira o preço de cada kWh. Ele precisa ser menor que R$ 10. Exemplo: 0,95.', 400, k); }
+      if (k === 'pix_chave' && v) { v = chavePix(v); exige(v, 'Confira a chave Pix. Pode ser CPF, CNPJ, e-mail, chave aleatória ou celular com DDD. Exemplo de celular: +55 11 90000-0001.', 400, k); }
+      if (k.startsWith('modelo_')) v ||= AJUSTES[k]; // vazio volta ao texto original do app
+      novos.push([k, v]);
     }
+    await tx(async (fn) => { for (const par of novos) await fn('insert into ajustes values ($1,$2) on conflict (chave) do update set valor=excluded.valor', par); });
     res.json(await lerAjustes());
   });
 
@@ -636,8 +725,17 @@ export function criarApp(db) {
   return { app, gerarCobrancas, avisosDoDia };
 }
 
-export async function garantirGestor(db, { celular, senha, nome = 'Gestor' }) {
+export async function garantirGestor(db, { celular, senha, nome = 'Gestor', trocar = false }) {
   const c = numeros(celular);
-  if (!/^\d{10,11}$/.test(c) || String(senha).length < 6) throw new Error('GESTOR_CELULAR precisa de DDD + número e GESTOR_SENHA de 6 números.');
-  await db.q("insert into usuarios (papel,nome,celular,senha_hash) values ('gestor',$1,$2,$3) on conflict (celular) do nothing", [nome, c, await hashSenha(String(senha))]);
+  if (!/^\d{10,11}$/.test(c) || !SENHA.test(String(senha))) throw new Error('GESTOR_CELULAR precisa ter DDD + número, e GESTOR_SENHA precisa ter exatamente 6 números.');
+  const hash = await hashSenha(String(senha));
+  await db.q("insert into usuarios (papel,nome,celular,senha_hash) values ('gestor',$1,$2,$3) on conflict (celular) do nothing", [nome, c, hash]);
+  const [u] = await db.q('select id, papel from usuarios where celular = $1', [c]);
+  if (u.papel !== 'gestor') throw new Error('O celular em GESTOR_CELULAR já está cadastrado como inquilino. Coloque outro celular em GESTOR_CELULAR e ligue o app de novo.');
+  if (!trocar) return;
+  await db.tx(async (fn) => {
+    await fn('update usuarios set senha_hash = $2, erros = 0, bloqueado_ate = null where id = $1', [u.id, hash]);
+    await fn('delete from sessoes where usuario_id = $1', [u.id]);
+  });
+  console.warn('A senha do gestor agora é a que está em GESTOR_SENHA. Apague GESTOR_TROCAR_SENHA, senão a senha volta para essa toda vez que o app ligar.');
 }

@@ -5,7 +5,7 @@ import { criarApp, garantirGestor } from './app.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const db = await abrirBanco();
-if (process.env.GESTOR_CELULAR) await garantirGestor(db, { celular: process.env.GESTOR_CELULAR, senha: process.env.GESTOR_SENHA });
+if (process.env.GESTOR_CELULAR) await garantirGestor(db, { celular: process.env.GESTOR_CELULAR, senha: process.env.GESTOR_SENHA, trocar: process.env.GESTOR_TROCAR_SENHA?.trim().toLowerCase() === 'sim' });
 else if (!(await db.q("select 1 from usuarios where papel='gestor'")).length) console.warn('Ainda não há gestor. Preencha GESTOR_CELULAR e GESTOR_SENHA no .env, ou rode "npm run exemplo".');
 
 const { app, gerarCobrancas, avisosDoDia } = criarApp(db);

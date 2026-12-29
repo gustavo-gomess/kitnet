@@ -3,7 +3,8 @@ import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { abrirBanco } from './db.js';
 import { criarApp, garantirGestor, hashSenha } from './app.js';
-import { hoje, somaMeses, somaDias } from './calculos.js';
+import { MODELOS, preencher } from './contrato.js';
+import { dataBR, hoje, somaMeses, somaDias } from './calculos.js';
 
 if (process.env.DATABASE_URL) { console.error('Este comando é só para o banco local.'); process.exit(1); }
 const pasta = process.env.PASTA_BANCO ?? fileURLToPath(new URL('../dados/banco', import.meta.url));
@@ -28,10 +29,13 @@ await db.q("update unidades set cota_kwh = 100 where tipo = 'kitnet'");
 const [maria] = await db.q("insert into usuarios (papel,nome,celular,cpf,senha_hash) values ('inquilino','Maria Exemplo','11900000002','11144477735',$1) returning id", [await hashSenha('123456')]);
 // O próximo aluguel dela vence daqui a 4 dias, dentro do aviso de 5 dias.
 const inicio = somaMeses(somaDias(hoje(), 4), -3);
-await db.q("insert into locacoes (unidade_id,inquilino_id,situacao,inicio,meses,valor_centavos,caucao_centavos,multa_centavos) values (1,$1,'ativa',$2,6,80000,80000,80000)", [maria.id, inicio]);
+await db.q("insert into locacoes (unidade_id,inquilino_id,situacao,inicio,meses,valor_centavos,caucao_centavos,multa_centavos,cota_kwh) values (1,$1,'ativa',$2,6,80000,80000,80000,100)", [maria.id, inicio]);
 await db.q("insert into cobrancas (locacao_id,tipo,descricao,vencimento,valor_centavos,situacao,paga_em,valor_pago_centavos,forma) values (1,'caucao','Caução',$1,80000,'paga',$1,80000,'Pix')", [inicio]);
 await criarApp(db).gerarCobrancas();
 await db.q("update cobrancas set situacao='paga', paga_em=vencimento, valor_pago_centavos=valor_centavos, forma='Pix' where tipo='aluguel' and vencimento < $1", [hoje()]);
 await db.q('insert into leituras (locacao_id,data,medidor,inicial) values (1,$1,1200,true)', [somaMeses(somaDias(hoje(), 4), -1)]);
+const [kitnet] = await db.q('select nome, descricao from unidades where id = 1');
+const contrato = preencher(MODELOS.kitnet, { ajustes, usuario: { nome: 'Maria Exemplo', cpf: '11144477735', celular: '11900000002' }, unidade: kitnet, locacao: { inicio, meses: 6, valor_centavos: 80000, caucao_centavos: 80000, multa_centavos: 80000, cota_kwh: 100 } }).replace(`Data: ${dataBR(hoje())}`, `Data: ${dataBR(inicio)}`);
+await db.q('update locacoes set contrato_texto = $1 where id = 1', [contrato]);
 await db.fechar();
 console.log('Pronto. Gestor: 11 90000-0001 | Inquilina: 11 90000-0002 | Senha dos dois: 123456');

@@ -38,7 +38,13 @@ export async function prepararArquivo(f) {
 export const reais = (c) => ((c ?? 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const dataBR = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
 export const hoje = () => new Date().toLocaleDateString('en-CA');
-export const centavos = (s) => Math.round(Number(String(s).replace(/[^\d,]/g, '').replace(',', '.')) * 100);
+// "1.200,00", "1.200" e "800.50" valem. O que não é número vira NaN, e o servidor recusa.
+export function centavos(s) {
+  const t = String(s).replace(/R\$|\s/gi, '');
+  if (/^\d+\.\d{1,2}$/.test(t)) return Math.round(Number(t) * 100);
+  if (!/^(\d+|\d{1,3}(\.\d{3})+)(,\d{0,2})?$/.test(t)) return NaN;
+  return Math.round(Number(t.replace(/\./g, '').replace(',', '.')) * 100);
+}
 export const semCentavos = (c) => (c / 100).toFixed(2).replace('.', ',');
 export const zap = (numero, msg) => `https://wa.me/55${numero}?text=${encodeURIComponent(msg)}`;
 export const foneBR = (n) => { const d = n.replace(/\D/g, '').slice(0, 11); return d.replace(/^(\d{2})(\d)/, '($1) $2').replace(/(\d{4,5})(\d{4})$/, '$1-$2'); };

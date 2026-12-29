@@ -2,6 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, prepararArquivo } from './api.js';
 
 export const ir = (r) => { location.hash = r; };
+// Para tarefas em passos: "n" conta quantos passos foram abertos, para sair de todos de uma vez no fim.
+export const avancar = (r) => { history.pushState({ n: (history.state?.n ?? 0) + 1 }, '', r); dispatchEvent(new Event('hashchange')); };
+export const voltarUma = () => { if (history.length > 1) history.back(); else ir('#/'); };
+// Troca os passos já feitos pelo início e abre a tela final: voltar dela cai no início.
+export const concluir = (r) => {
+  const fim = () => { history.replaceState(null, '', '#/'); avancar(r); };
+  const n = history.state?.n ?? 0;
+  if (!n) return fim();
+  addEventListener('popstate', fim, { once: true });
+  history.go(-n);
+};
 
 // "cada": de quantos em quantos segundos olhar de novo se algo mudou.
 export function useDados(caminho, cada) {
@@ -76,6 +87,8 @@ export function Confirmar({ botao, pergunta, sim, tipo = 'claro', acao, children
   const a = useAcao();
   const caixa = useRef();
   useEffect(() => { if (aberto) caixa.current.scrollIntoView({ block: 'center' }); }, [aberto]);
+  // O erro sai embaixo dos botões: sem rolar, a barra do menu esconde.
+  useEffect(() => { if (a.erro) caixa.current?.lastElementChild.scrollIntoView({ block: 'center' }); }, [a.erro]);
   if (!aberto) return <Botao tipo={tipo} onClick={() => setAberto(true)}>{botao}</Botao>;
   return <div className="pergunta" ref={caixa}><p><b>{pergunta}</b></p>{children}
     <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await acao(); setAberto(false); })}>{sim}</Botao>
