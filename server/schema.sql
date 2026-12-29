@@ -116,8 +116,12 @@ create table if not exists leituras (
 
 -- Recebeu menos do que cobrou: a diferença vira outra cobrança, ligada à primeira.
 alter table cobrancas add column if not exists origem_id int references cobrancas(id);
+-- Resultado do acerto de saída: positivo = devolver para a pessoa; negativo = ela ficou devendo.
+alter table locacoes add column if not exists saldo_saida_centavos int;
 -- Avisos automáticos pelo WhatsApp: cada um sai uma vez só.
 create table if not exists avisos (
   chave text primary key,
   enviado_em timestamptz not null default now()
 );
+-- A pessoa avisou que pagou, mas o gestor não achou o dinheiro no banco.
+alter table cobrancas add column if not exists nao_caiu_em timestamptz;

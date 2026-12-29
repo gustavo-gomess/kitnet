@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../server/calculos.js';
 import { codigoPix, crc16 } from '../server/pix.js';
+import { centavos } from '../web/src/api.js';
 
 test('soma meses sem pular o fim do mês', () => {
   assert.equal(c.somaMeses('2027-01-31', 1), '2027-02-28');
@@ -31,13 +32,41 @@ test('acerto: multa, dias usados, aluguel pago adiantado e caução', () => {
   assert.equal(r.saldo, r.totalCreditos - r.totalDebitos);
   const paga = c.acertoSaida({ locacao, cobrancas: [cobrancas[0], { ...cobrancas[1], situacao: 'paga' }], saida: '2027-03-11', semMulta: true });
   assert.equal(paga.saldo, 80000 + 21000);
+  assert.equal(r.retido, r.totalDebitos, 'sem aluguel sobrando, tudo sai do caução');
+  assert.equal(paga.retido, 0);
+  const comConserto = (danos) => c.acertoSaida({ locacao, cobrancas: [cobrancas[0], { ...cobrancas[1], situacao: 'paga' }], saida: '2027-03-11', semMulta: true, danos });
+  assert.equal(comConserto(30000).retido, 9000, 'os R$ 210 de aluguel já entraram como receita quando foram pagos');
+  assert.equal(comConserto(30000).saldo, 71000);
+  assert.equal(comConserto(10000).retido, 0, 'o aluguel que sobrou cobre tudo');
+  assert.equal(comConserto(150000).retido, 80000, 'nunca passa do caução');
   assert.equal(c.acertoSaida({ locacao, cobrancas: [], saida: '2027-03-11', rendimento: 500 }).totalCreditos, 0, 'sem caução pago, não há o que devolver');
+});
+test('acerto em data futura: conta os aluguéis até lá, sem atraso que ainda não existe', () => {
+  const locacao = { inicio: '2027-01-10', meses: 12, multa_centavos: 0, valor_centavos: 80000 };
+  const aluguel = (de, ate, situacao = 'aberta') => ({ tipo: 'aluguel', situacao, descricao: 'A', periodo_inicio: de, periodo_fim: ate, vencimento: ate, valor_centavos: 80000 });
+  const cobrancas = [aluguel('2027-01-10', '2027-02-10')];
+  const conta = (extra) => c.acertoSaida({ locacao, cobrancas, saida: '2027-04-20', dia: '2027-01-20', ...extra });
+  assert.deepEqual(conta().debitos, [
+    { texto: 'A em aberto', valor: 80000 },
+    { texto: 'Aluguel de 10/02 a 10/03 em aberto', valor: 80000 },
+    { texto: 'Aluguel de 10/03 a 10/04 em aberto', valor: 80000 },
+    { texto: 'Aluguel de 10/04 a 10/05: 10 dias usados', valor: Math.round((80000 * 10) / 30) },
+  ]);
+  assert.equal(conta({ saida: '2027-04-10' }).totalDebitos, 240000, 'sair no dia do vencimento não começa outro mês');
+  assert.equal(conta({ cobrancas: [...cobrancas, aluguel('2027-02-10', '2027-03-10', 'cancelada')], saida: '2027-03-10' }).totalDebitos, 80000, 'cancelada não volta');
+  assert.equal(conta({ locacao: { ...locacao, valor_centavos: undefined } }).totalDebitos, 80000, 'sem o valor do aluguel, não completa');
+  assert.equal(conta({ saida: '2027-03-10', dia: '2027-02-20' }).debitos[0].valor, c.valorHoje(cobrancas[0], '2027-02-20'), 'atraso só até hoje');
+  assert.equal(conta({ saida: '2027-02-20', dia: '2027-03-20' }).debitos[0].valor, c.valorHoje(cobrancas[0], '2027-02-20'), 'saída no passado: atraso até a saída');
 });
 test('atraso: 2% + 1% ao mês, só no aluguel', () => {
   const a = { tipo: 'aluguel', situacao: 'aberta', vencimento: '2027-01-01', valor_centavos: 100000 };
   assert.equal(c.valorHoje(a, '2027-01-01'), 100000);
   assert.equal(c.valorHoje(a, '2027-01-31'), 103000);
   assert.equal(c.valorHoje({ ...a, tipo: 'caucao' }, '2027-01-31'), 100000);
+});
+test('valor digitado: vírgula ou ponto nos centavos, e texto não vira número', () => {
+  for (const [s, v] of [['800', 80000], ['800,50', 80050], ['800.50', 80050], ['800.5', 80050], ['1.200', 120000], ['1.200,00', 120000], ['1200,5', 120050], ['R$ 1.200,00', 120000], ['0', 0]]) assert.equal(centavos(s), v, s);
+  for (const s of ['', 'abc', '12abc', '-50', '1,2,3', '1.2.3', '800,505']) assert.ok(Number.isNaN(centavos(s)), s);
 });
 test('CPF', () => { assert.ok(c.cpfValido('52998224725')); assert.ok(!c.cpfValido('52998224724')); assert.ok(!c.cpfValido('11111111111')); });
 test('Pix: verificador bate com o exemplo do manual do Banco Central', () => {

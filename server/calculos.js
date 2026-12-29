@@ -34,6 +34,8 @@ export function mesesDeAluguel(inicio, ate) {
   }
 }
 
+export const nomeAluguel = (m) => `Aluguel de ${dataBR(m.de).slice(0, 5)} a ${dataBR(m.ate).slice(0, 5)}`;
+
 // Luz: a cota é por mês. Leitura atrasada soma a cota dos meses que passaram, para não cobrar a mais.
 export function contaLuz({ anterior, atual, desde, ate, cota, preco }) {
   const meses = Math.max(1, Math.round(dias(desde, ate) / 30));
@@ -49,24 +51,34 @@ export function multaSaida({ inicio, meses, multa_centavos }, saida) {
   return { fim, faltam, valor: Math.round((multa_centavos * faltam) / dias(inicio, fim)) };
 }
 
-export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos = 0, semMulta = false }) {
+// Aluguéis que a pessoa ainda vai usar até a saída e que o app não criou (ele só cria 35 dias à frente).
+function alugueisQueFaltam({ inicio, valor_centavos }, cobrancas, saida) {
+  if (!valor_centavos) return [];
+  const existentes = new Set(cobrancas.filter((c) => c.tipo === 'aluguel').map((c) => c.vencimento));
+  return mesesDeAluguel(inicio, somaDias(saida, 31)).filter((m) => m.de < saida && !existentes.has(m.vencimento))
+    .map((m) => ({ tipo: 'aluguel', situacao: 'aberta', descricao: nomeAluguel(m), periodo_inicio: m.de, periodo_fim: m.ate, vencimento: m.vencimento, valor_centavos }));
+}
+
+export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos = 0, semMulta = false, dia = hoje() }) {
+  const atrasoAte = saida < dia ? saida : dia; // saída no futuro não soma atraso que ainda não aconteceu
   const debitos = [];
   const creditos = [];
   const multa = multaSaida(locacao, saida);
   if (!semMulta && multa.valor > 0) debitos.push({ texto: `Multa por sair antes (faltam ${multa.faltam} dias)`, valor: multa.valor });
 
-  const alugueis = cobrancas.filter((c) => c.tipo === 'aluguel' && c.situacao !== 'cancelada');
+  const alugueis = [...cobrancas, ...alugueisQueFaltam(locacao, cobrancas, saida)].filter((c) => c.tipo === 'aluguel' && c.situacao !== 'cancelada');
   for (const c of alugueis) {
     const total = dias(c.periodo_inicio, c.periodo_fim);
     const usados = Math.min(total, Math.max(0, dias(c.periodo_inicio, saida)));
     if (c.situacao === 'aberta' && usados > 0) {
-      const valor = usados === total ? valorHoje(c, saida) : Math.round((c.valor_centavos * usados) / total);
+      const valor = usados === total ? valorHoje(c, atrasoAte) : Math.round((c.valor_centavos * usados) / total);
       debitos.push({ texto: usados === total ? `${c.descricao} em aberto` : `${c.descricao}: ${usados} dias usados`, valor });
     }
     if (c.situacao === 'paga' && usados < total) {
       creditos.push({ texto: `${c.descricao} pago e não usado`, valor: Math.round((c.valor_centavos * (total - usados)) / total) });
     }
   }
+  const aluguelNaoUsado = creditos.reduce((t, x) => t + x.valor, 0);
   for (const c of cobrancas.filter((x) => ['luz', 'acerto'].includes(x.tipo) && x.situacao === 'aberta')) debitos.push({ texto: c.descricao, valor: c.valor_centavos });
   if (danos > 0) debitos.push({ texto: 'Consertos no imóvel', valor: danos });
   const caucao = cobrancas.filter((c) => c.tipo === 'caucao' && c.situacao === 'paga').reduce((t, c) => t + (c.valor_pago_centavos ?? c.valor_centavos), 0);
@@ -74,7 +86,11 @@ export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos =
   if (caucao && rendimento > 0) creditos.push({ texto: 'Rendimento da poupança', valor: rendimento });
 
   const soma = (l) => l.reduce((t, x) => t + x.valor, 0);
-  return { fim: multa.fim, debitos, creditos, totalDebitos: soma(debitos), totalCreditos: soma(creditos), saldo: soma(creditos) - soma(debitos) };
+  const totalDebitos = soma(debitos);
+  const totalCreditos = soma(creditos);
+  // Receita nova: só o que sai do caução e do rendimento. O aluguel não usado já entrou como receita quando foi pago.
+  const retido = Math.max(0, Math.min(totalDebitos, totalCreditos) - aluguelNaoUsado);
+  return { fim: multa.fim, debitos, creditos, totalDebitos, totalCreditos, retido, saldo: totalCreditos - totalDebitos };
 }
 
 export function cpfValido(cpf) {

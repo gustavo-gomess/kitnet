@@ -1,12 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, cpfBR, dataBR, prepararArquivo, reais, zap } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, Tela, ir, useAcao, useDados } from './ui.jsx';
+import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, Tela, avancar, concluir, useAcao, useDados, voltarUma } from './ui.jsx';
 
 const DOC = {
   frente: ['Foto da frente do RG ou CNH', 'Coloque o documento na mesa, em um lugar claro. É o lado da sua foto.'],
   verso: ['Foto do verso do RG ou CNH', 'Agora vire o documento e tire foto do outro lado.'],
   renda: ['Mostre quanto você ganha', 'É um papel que mostra quanto você ganha. Pode ser o contracheque ou a folha do banco com o dinheiro que entrou. Trabalha por conta? Escreva em um papel o que você faz e quanto ganha, assine e tire a foto.'],
 };
+const NOME_DOC = { frente: 'frente do documento', verso: 'verso do documento', renda: 'comprovante de quanto você ganha' };
+function oQueFalta(l) {
+  const nomes = l.documentos_pedidos.filter((t) => !l.documentos.some((d) => d.tipo === t)).map((t) => NOME_DOC[t]);
+  if (!l.cpf) nomes.unshift('seu CPF');
+  if (!nomes.length) return 'Seus documentos já chegaram. Falta só tocar em "Enviar meu pedido".';
+  return `Falta: ${nomes.join(', ').replace(/, ([^,]*)$/, ' e $1')}.`;
+}
 const quando = (c) => c.faltam < 0 ? `Atrasado há ${-c.faltam} ${c.faltam === -1 ? 'dia' : 'dias'}` : c.faltam === 0 ? 'Vence hoje' : c.faltam === 1 ? 'Vence amanhã' : `Vence em ${c.faltam} dias, ${dataBR(c.vencimento)}`;
 const Falar = ({ dono, msg = 'Oi! Preciso de ajuda com o app do aluguel.' }) => dono?.whatsapp ? <a className="botao zap" href={zap(dono.whatsapp, msg)}>Falar com o dono ({dono.nome.split(' ')[0]})</a> : null;
 
@@ -27,33 +34,46 @@ function Situacao({ l, recarregar }) {
   const desistir = <Confirmar tipo="link" botao="Desistir do pedido" pergunta="Quer mesmo desistir?" sim="Sim, desistir" acao={async () => { await api(`/locacoes/${l.id}/cancelar`, { corpo: {} }); await recarregar(); }}><p>Seus documentos serão apagados.</p></Confirmar>;
   const abertas = l.cobrancas.filter((c) => c.situacao === 'aberta');
   const textos = {
-    documentos: ['Termine seu pedido', 'Falta enviar seus documentos.', <a className="botao" href={`#/pedido/${l.id}`}>Continuar</a>, desistir],
-    analise: ['Pedido enviado', 'Agora é só esperar. O dono vai olhar seus documentos. A resposta aparece aqui nesta tela.', desistir],
+    documentos: ['Termine seu pedido', oQueFalta(l), <Botao onClick={() => avancar(`#/pedido/${l.id}`)}>Continuar</Botao>, desistir],
+    analise: ['Pedido enviado', 'Agora é só esperar. O dono vai olhar seus documentos. A resposta aparece aqui nesta tela. Ele também pode chamar você no WhatsApp.', desistir],
     assinar: ['Pedido aprovado!', 'Falta assinar o contrato. O app mostra como fazer.', <a className="botao" href={`#/contrato/${l.id}`}>Assinar o contrato</a>, desistir],
     conferir: ['Contrato enviado', 'Agora é só esperar o dono conferir o contrato. A resposta aparece aqui nesta tela.'],
     recusada: ['Pedido encerrado', l.motivo],
-    encerrada: ['Aluguel encerrado', `Você saiu em ${dataBR(l.encerrada_em)}.`],
+    encerrada: ['Aluguel encerrado', `Você saiu em ${dataBR(l.encerrada_em)}.${l.saldo_saida_centavos > 0 ? ` Na conta da saída, o dono devia devolver ${reais(l.saldo_saida_centavos)} para você.` : ''}`],
   };
   if (l.situacao !== 'ativa') {
     const [t, p, ...botoes] = textos[l.situacao];
     return <section className="cartao"><small>{l.unidade}</small><h2>{t}</h2><p>{p}</p>{botoes.map((b, i) => <div key={i}>{b}</div>)}{l.situacao === 'encerrada' && abertas.map((c) => <Conta key={c.id} c={c} l={l} />)}</section>;
   }
-  const pagar = abertas.filter((c) => !c.informada_em);
-  const esperando = abertas.filter((c) => c.informada_em);
+  const { esperando, agora, depois } = separar(l.cobrancas);
   const novo = !l.cobrancas.some((c) => c.situacao === 'paga');
   const resposta = l.reclamacoes.find((r) => r.resposta);
   const chamados = l.reclamacoes.filter((r) => r.situacao !== 'resolvida').length;
   return <section className="cartao"><h2>{l.unidade}</h2>
     {novo && <p className="bom">Contrato conferido. Aluguel confirmado!</p>}
     {esperando.map((c) => <Conta key={c.id} c={c} l={l} />)}
-    {pagar.length > 0 ? <Conta c={pagar[0]} l={l} /> : !esperando.length && <p className="bom">Tudo pago. Nenhuma conta agora.</p>}
-    {pagar.length > 1 && <><p><b>Depois dessa:</b></p><ul className="lista">{pagar.slice(1).map((c) => <li key={c.id}><a href={`#/pagar/${l.id}/${c.id}`}><span>{c.descricao}<small>{quando(c)}</small></span><b>{reais(c.valor_hoje)}</b></a></li>)}</ul></>}
+    {agora.map((c) => <Conta key={c.id} c={c} l={l} />)}
+    {!agora.length && !esperando.length && <p className="bom">Tudo pago. Nenhuma conta agora.</p>}
+    <Proximas contas={depois} l={l} />
     {resposta && <div className="caixa"><p><b>Resposta do dono</b></p><p>Sobre: {resposta.descricao}</p><p>"{resposta.resposta}"</p></div>}
     <a className="botao claro" href={`#/reclamar/${l.id}`}>{l.reclamacoes.length ? 'Avisar ou ver problemas' : 'Avisar um problema'}{chamados > 0 && ` (${chamados})`}</a>
     <a className="botao claro" href={`#/pagamentos/${l.id}`}>Meus pagamentos</a>
     <a className="botao claro" href={`#/meucontrato/${l.id}`}>Meu contrato e como sair</a>
   </section>;
 }
+
+// Conta para daqui a mais de 5 dias não fica em destaque, para ninguém achar que precisa pagar de novo.
+// Só quem ainda não pagou nada vê a primeira conta em destaque, mesmo que falte mais tempo.
+function separar(cobrancas) {
+  const abertas = cobrancas.filter((c) => c.situacao === 'aberta');
+  const esperando = abertas.filter((c) => c.informada_em);
+  const pagar = abertas.filter((c) => !c.informada_em);
+  const jaPagou = esperando.length > 0 || cobrancas.some((c) => c.situacao === 'paga');
+  const agora = pagar.filter((c, i) => c.faltam <= 5 || c.nao_caiu_em || (i === 0 && !jaPagou));
+  return { esperando, agora, depois: pagar.filter((c) => !agora.includes(c)) };
+}
+const Proximas = ({ contas, l }) => contas.length > 0 && <><p><b>{contas.length > 1 ? 'Próximas contas' : 'Próxima conta'}</b><br />Ainda não precisa pagar. Se quiser pagar antes, toque na conta.</p>
+  <ul className="lista">{contas.map((c) => <li key={c.id}><a href={`#/pagar/${l.id}/${c.id}`}><span>{c.descricao}<small>{quando(c)}</small></span><b>{reais(c.valor_hoje)}</b></a></li>)}</ul></>;
 
 const kwh = (p) => `R$ ${p.toFixed(Math.round(p * 10000) % 100 ? 4 : 2).replace('.', ',')}`;
 const ContaLuz = ({ luz }) => <div className="porque"><p>Seu aluguel já inclui <b>{luz.cota} kWh</b> de luz por mês. kWh é o número do relógio de luz.</p>
@@ -62,6 +82,7 @@ const ContaLuz = ({ luz }) => <div className="porque"><p>Seu aluguel já inclui 
 const NOME = { aluguel: 'o aluguel', luz: 'a luz', caucao: 'o caução', acerto: 'o que faltou' };
 
 const Conta = ({ c, l }) => c.informada_em ? <div className="cartao"><b>{c.descricao}: {reais(c.valor_hoje)}</b><p>Você já avisou que pagou. Não precisa pagar de novo. Falta só o dono confirmar.</p></div> : <div className={`conta ${c.faltam < 0 ? 'ruim' : c.faltam <= 5 ? 'perto' : ''}`}>
+  {c.nao_caiu_em && <p><b>O dono não achou este pagamento.</b> Confira no seu banco. Se você já pagou, mande o comprovante para ele.</p>}
   <span><b>{c.descricao}</b></span><strong>{reais(c.valor_hoje)}</strong>
   <span>{quando(c)}{c.valor_hoje > c.valor_centavos && ' (com multa e juros)'}</span>{c.luz && <ContaLuz luz={c.luz} />}
   <a className={`botao ${c.faltam > 5 ? 'claro' : ''}`} href={`#/pagar/${l.id}/${c.id}`}>Pagar {NOME[c.tipo]}</a>
@@ -71,39 +92,49 @@ function useLocacao(id) {
   return useDados(`/locacoes/${id}`);
 }
 
-export function Pedido({ id }) {
+// O passo fica no endereço (#/pedido/5/verso) para o botão voltar do celular ir ao passo anterior.
+// Com "trocar", a pessoa veio de "Tudo pronto?" corrigir uma coisa só e volta para lá.
+export function Pedido({ id, passo, trocar }) {
   const [l, recarregar, erro] = useLocacao(id);
-  const [cpf, setCpf] = useState('');
-  const [foto, setFoto] = useState(null);
-  const [refazer, setRefazer] = useState(null);
+  const [digitado, setCpf] = useState(null);
+  const [escolhida, setFoto] = useState(null);
   const a = useAcao();
-  if (!l) return <Tela voltar="#/"><Carregando erro={erro} tentar={recarregar} /></Tela>;
-  if (l.situacao !== 'documentos') return <Tela titulo="Pedido enviado!" voltar="#/"><p className="bom">Recebemos seu pedido: {l.unidade}.</p><p>O dono vai olhar seus documentos. A resposta aparece na tela de início.</p><a className="botao" href="#/">Ir para o início</a></Tela>;
+  const jaFoi = l && l.situacao !== 'documentos' && passo !== 'enviado';
+  useEffect(() => { if (jaFoi) location.replace('#/'); }, [jaFoi]);
+  if (!l || jaFoi) return <Tela aoVoltar={voltarUma}><Carregando erro={erro} tentar={recarregar} /></Tela>;
+  if (l.situacao !== 'documentos') return <Tela titulo="Pedido enviado!" aoVoltar={voltarUma}><p className="bom">Recebemos seu pedido: {l.unidade}.</p><p>O dono vai olhar seus documentos. A resposta aparece na tela de início. Ele também pode chamar você no WhatsApp.</p><Botao onClick={voltarUma}>Ir para o início</Botao></Tela>;
   const total = l.documentos_pedidos.length + 1;
-  const falta = refazer ?? l.documentos_pedidos.find((t) => !l.documentos.some((d) => d.tipo === t));
-  if (!l.cpf) return <Tela titulo="Qual é o seu CPF?" voltar="#/"><p className="passo">Passo 1 de {total}</p>
-    <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { await api(`/locacoes/${id}/cpf`, { metodo: 'PUT', corpo: { cpf } }); await recarregar(); }); }}>
+  const pendentes = l.documentos_pedidos.filter((t) => !l.documentos.some((d) => d.tipo === t));
+  const falta = l.documentos_pedidos.includes(passo) ? passo : pendentes[0];
+  const foto = escolhida?.tipo === falta ? escolhida : null;
+  const cpf = digitado ?? cpfBR(l.cpf ?? '');
+  const continuar = () => {
+    if (trocar) return voltarUma();
+    history.replaceState(history.state, '', `#/pedido/${id}/${falta}`);
+    avancar(`#/pedido/${id}/${pendentes.find((t) => t !== falta) ?? 'fim'}`);
+  };
+  if (!l.cpf || passo === 'cpf') return <Tela titulo="Qual é o seu CPF?" aoVoltar={voltarUma}>{!trocar && <p className="passo">Passo 1 de {total}</p>}
+    <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { await api(`/locacoes/${id}/cpf`, { metodo: 'PUT', corpo: { cpf } }); await recarregar(); setCpf(null); if (trocar) voltarUma(); }); }}>
       <Campo rotulo="CPF" inputMode="numeric" placeholder="000.000.000-00" value={cpf} onChange={(e) => setCpf(cpfBR(e.target.value))} />
       <Botao type="submit" ocupado={a.ocupado}>Continuar</Botao><Erro>{a.erro}</Erro></form>
     <p className="miudo">Seus dados e documentos são usados só para este aluguel. Só o dono pode ver.</p></Tela>;
   if (falta) {
     const [t, ajuda] = DOC[falta];
-    const n = l.documentos_pedidos.indexOf(falta);
-    const aoVoltar = foto ? () => setFoto(null) : n > 0 ? () => setRefazer(l.documentos_pedidos[n - 1]) : undefined;
     const enviado = l.documentos.find((d) => d.tipo === falta);
-    return <Tela titulo={t} voltar="#/" aoVoltar={aoVoltar}><p className="passo">Passo {n + 2} de {total}</p><p>{ajuda}</p>
-      {enviado && !foto && <><p className="bom">Você já enviou esta foto.</p><Foto id={enviado.arquivo_id} /><Botao onClick={() => setRefazer(null)}>Está certa, continuar</Botao><p>Ou troque por outra:</p></>}
-      {foto?.tipo !== falta ? <Escolher tipo={enviado ? 'claro' : ''} aoEscolher={(x) => setFoto({ tipo: falta, ...x })} /> : <>
+    return <Tela titulo={t} aoVoltar={voltarUma}>{!trocar && <p className="passo">Passo {l.documentos_pedidos.indexOf(falta) + 2} de {total}</p>}<p>{ajuda}</p>
+      {enviado && !foto && <><p className="bom">Você já enviou esta foto.</p><Foto id={enviado.arquivo_id} /><Botao onClick={continuar}>Está certa, continuar</Botao><p>Ou troque por outra:</p></>}
+      {!foto ? <Escolher tipo={enviado ? 'claro' : ''} aoEscolher={(x) => setFoto({ tipo: falta, ...x })} /> : <>
         {foto.pdf ? <p className="caixa">Arquivo escolhido: {foto.nome}</p> : <img className="previa" src={foto.url} alt="Foto do documento" />}
         <p><b>{foto.pdf ? 'É este arquivo?' : 'Dá para ler tudo na foto?'}</b></p>
-        <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await api(`/locacoes/${id}/documentos/${falta}`, { arquivo: foto.dados }); setFoto(null); setRefazer(null); await recarregar(); })}>Sim, enviar</Botao>
+        <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await api(`/locacoes/${id}/documentos/${falta}`, { arquivo: foto.dados }); await recarregar(); setFoto(null); continuar(); })}>Sim, enviar</Botao>
         <Botao tipo="claro" onClick={() => setFoto(null)}>{foto.pdf ? 'Não, escolher outro' : 'Não, tirar outra'}</Botao><Erro>{a.erro}</Erro></>}
     </Tela>;
   }
-  return <Tela titulo="Tudo pronto?" aoVoltar={() => setRefazer(l.documentos_pedidos.at(-1))}>
-    <div className="caixa"><p>Você quer alugar:</p><h2>{l.unidade}</h2><p className="preco">{reais(l.unidade_valor)} <small>por mês</small></p>{l.unidade_caucao > 0 && <p>Caução na entrada: {reais(l.unidade_caucao)}</p>}</div>
-    <p>Seus documentos já foram recebidos. Você ainda não paga nada agora.</p>
-    <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await api(`/locacoes/${id}/enviar`, { corpo: {} }); await recarregar(); })}>Enviar meu pedido</Botao><Erro>{a.erro}</Erro>
+  return <Tela titulo="Tudo pronto?" aoVoltar={voltarUma}>
+    <div className="caixa"><p>Você quer alugar:</p><h2>{l.unidade}</h2><p className="preco">{reais(l.unidade_valor)} <small>por mês</small></p>{l.unidade_caucao > 0 && <p>Caução na entrada: {reais(l.unidade_caucao)}</p>}<p>Seu CPF: <b>{cpfBR(l.cpf)}</b></p></div>
+    <p>Está quase! Falta só tocar no botão abaixo. Você ainda não paga nada agora.</p>
+    <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await api(`/locacoes/${id}/enviar`, { corpo: {} }); concluir(`#/pedido/${id}/enviado`); await recarregar(); })}>Enviar meu pedido</Botao><Erro>{a.erro}</Erro>
+    <details><summary>Corrigir alguma coisa</summary>{['cpf', ...l.documentos_pedidos].map((p) => <Botao key={p} tipo="claro" onClick={() => avancar(`#/pedido/${id}/${p}/trocar`)}>Trocar {NOME_DOC[p] ?? 'o CPF'}</Botao>)}</details>
   </Tela>;
 }
 
@@ -155,7 +186,7 @@ export function LerContrato({ id }) {
   const [l, r, erro] = useLocacao(id);
   if (!l) return <Tela voltar={`#/contrato/${id}`}><Carregando erro={erro} tentar={r} /></Tela>;
   const volta = l.situacao === 'assinar' ? `#/contrato/${id}` : `#/meucontrato/${id}`;
-  return <Tela titulo="Contrato" voltar={volta}><div className="contrato">{l.contrato_texto}</div><a className="botao" href={volta}>Terminei de ler</a></Tela>;
+  return <Tela titulo="Contrato" voltar={volta}><div className="contrato">{l.contrato_texto}</div><a className="botao" href={volta}>{l.situacao === 'assinar' ? 'Terminei de ler' : 'Voltar'}</a></Tela>;
 }
 
 export function Pagar({ id, loc, dono }) {
@@ -174,7 +205,8 @@ export function Pagar({ id, loc, dono }) {
   return <Tela titulo={`Pagar ${reais(d.cobranca.valor_hoje)}`} voltar="#/"><p>{d.cobranca.descricao}. {quando(d.cobranca)}.</p>{d.luz && <ContaLuz luz={d.luz} />}
     {d.pix ? <>
       <h2>Pagar com Pix</h2>
-      <ol><li>Toque em <b>Copiar código Pix</b>.</li><li>Abra o aplicativo do seu banco.</li><li>Entre em <b>Pix</b> e escolha <b>Pix copia e cola</b>.</li><li>Cole o código e confirme.</li></ol>
+      <ol><li>Toque em <b>Copiar código Pix</b>.</li><li>Abra o aplicativo do seu banco.</li><li>Entre em <b>Pix</b> e escolha <b>Pix copia e cola</b>.</li><li>Cole o código e confirme.</li>{!d.automatico && <li>Volte aqui e toque em <b>Já paguei, avisar o dono</b>.</li>}</ol>
+      {!d.automatico && dono?.nome && <p className="caixa">O dinheiro vai para <b>{dono.nome}</b>. Confira o nome no banco. Se for outro, fale com o dono antes de pagar.</p>}
       {copiado ? <><p className="bom">Código copiado. Agora saia daqui e abra o aplicativo do seu banco.</p><Botao tipo="link" onClick={copiar}>Copiar de novo</Botao></> : <Botao onClick={copiar}>Copiar código Pix</Botao>}
       <details><summary>Pagar usando outro celular</summary><p>No outro celular, abra o aplicativo do banco, entre em Pix e aponte a câmera para este desenho.</p><img className="qr" src={d.qr} alt="Código para o outro celular ler" /></details>
     </> : <div className="caixa"><p>O Pix ainda não está pronto. Combine o pagamento com o dono.</p><Falar dono={dono} msg="Oi! Quero pagar o aluguel. Qual é a chave Pix?" /></div>}
@@ -189,12 +221,12 @@ export function Pagamentos({ id }) {
   const [l, r, erro] = useLocacao(id);
   if (!l) return <Tela titulo="Meus pagamentos" voltar="#/"><Carregando erro={erro} tentar={r} /></Tela>;
   const lista = l.cobrancas.filter((c) => c.situacao !== 'cancelada');
-  const abertas = lista.filter((c) => c.situacao === 'aberta' && !c.informada_em);
-  const esperando = lista.filter((c) => c.situacao === 'aberta' && c.informada_em);
+  const { esperando, agora, depois } = separar(lista);
   const pagas = lista.filter((c) => c.situacao === 'paga').reverse();
   return <Tela titulo="Meus pagamentos" voltar="#/">
-    <h2>Para pagar</h2>{abertas.length ? abertas.map((c) => <Conta key={c.id} c={c} l={l} />) : <p className="bom">Nenhuma conta agora.</p>}
+    <h2>Para pagar</h2>{agora.length ? agora.map((c) => <Conta key={c.id} c={c} l={l} />) : <p className="bom">Nenhuma conta agora.</p>}
     {esperando.length > 0 && <><h2>Esperando o dono confirmar</h2>{esperando.map((c) => <Conta key={c.id} c={c} l={l} />)}</>}
+    <Proximas contas={depois} l={l} />
     {l.leituras[0] && !l.leituras[0].inicial && l.leituras[0].usado <= l.leituras[0].cota && <p className="caixa">Luz: você usou {l.leituras[0].usado} kWh e o aluguel inclui {l.leituras[0].cota}. Não passou, então não tem conta a mais.</p>}
     <h2>Já pagos</h2>{pagas.length ? <ul className="lista">{pagas.map((c) => <li key={c.id}><span>{c.descricao}<small>Pago em {dataBR(c.paga_em)}</small></span><b>{reais(c.valor_pago_centavos)}</b></li>)}</ul> : <p>Nenhum pagamento ainda.</p>}
   </Tela>;
