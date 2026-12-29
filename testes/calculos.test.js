@@ -46,3 +46,10 @@ test('Pix: verificador bate com o exemplo do manual do Banco Central', () => {
   assert.ok(p.startsWith('00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-426655440000520400005303986'));
   assert.match(p, /5406800\.005802BR5913Fulano de Tal6008Brasilia62080504COB16304[0-9A-F]{4}$/);
 });
+test('luz: cobra só o que passou da cota', () => {
+  const b = { anterior: 1000, desde: '2027-01-01', ate: '2027-02-01', cota: 100, preco: 0.95 };
+  assert.deepEqual(c.contaLuz({ ...b, atual: 1160 }), { usado: 160, cota: 100, extra: 60, valor: 5700 });
+  assert.equal(c.contaLuz({ ...b, atual: 1100 }).valor, 0);
+  assert.equal(c.contaLuz({ ...b, atual: 1250, ate: '2027-03-01' }).extra, 50, 'dois meses, duas cotas');
+  assert.equal(c.contaLuz({ ...b, atual: 1101, preco: 0.9537 }).valor, 95);
+});

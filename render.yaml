@@ -2,7 +2,8 @@ services:
   - type: web
     name: kitnet
     runtime: node
-    plan: free # troque por um plano pago antes de usar com inquilinos de verdade: o grátis dorme
+    region: ohio # crie o banco do Neon também em Ohio, para ficarem perto
+    plan: free # troque pelo plano pago mais barato antes de usar com inquilinos de verdade: o grátis dorme
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /api/eu

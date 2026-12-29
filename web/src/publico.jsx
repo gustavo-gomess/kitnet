@@ -34,6 +34,7 @@ export function Unidade({ id, eu }) {
     {u.foto_id && <Foto id={u.foto_id} />}
     <p className="preco grande">{reais(u.valor_centavos)} <small>por mês</small></p>
     <p>{u.descricao}</p>
+    {u.cota_kwh !== null && <div className="caixa"><b>Luz incluída até {u.cota_kwh} kWh por mês</b><p>Se usar mais do que isso, você paga só o que passou.</p></div>}
     {u.caucao_centavos > 0 && <div className="caixa"><b>Caução: {reais(u.caucao_centavos)}</b><p>É um valor que você paga na entrada. Ele fica guardado e volta para você quando você sair.</p><p>Se você sair <b>antes do fim do contrato</b>, tem uma multa. Ela pode ser descontada desse valor.</p></div>}
     {u.livre ? <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => {
       if (!eu) return ir(`#/conta/${u.id}`);

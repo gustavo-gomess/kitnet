@@ -47,7 +47,7 @@ function Situacao({ l, recarregar }) {
     {novo && <p className="bom">Contrato conferido. Aluguel confirmado!</p>}
     {esperando.map((c) => <Conta key={c.id} c={c} l={l} />)}
     {pagar.length > 0 ? <Conta c={pagar[0]} l={l} /> : !esperando.length && <p className="bom">Tudo pago. Nenhuma conta agora.</p>}
-    {pagar.length > 1 && <p>Você tem mais {pagar.length - 1} {pagar.length === 2 ? 'conta' : 'contas'}. Veja em "Meus pagamentos".</p>}
+    {pagar.length > 1 && <><p><b>Depois dessa:</b></p><ul className="lista">{pagar.slice(1).map((c) => <li key={c.id}><a href={`#/pagar/${l.id}/${c.id}`}><span>{c.descricao}<small>{quando(c)}</small></span><b>{reais(c.valor_hoje)}</b></a></li>)}</ul></>}
     {resposta && <div className="caixa"><p><b>Resposta do dono</b></p><p>Sobre: {resposta.descricao}</p><p>"{resposta.resposta}"</p></div>}
     <a className="botao claro" href={`#/reclamar/${l.id}`}>{l.reclamacoes.length ? 'Avisar ou ver problemas' : 'Avisar um problema'}{chamados > 0 && ` (${chamados})`}</a>
     <a className="botao claro" href={`#/pagamentos/${l.id}`}>Meus pagamentos</a>
@@ -55,10 +55,16 @@ function Situacao({ l, recarregar }) {
   </section>;
 }
 
+const kwh = (p) => `R$ ${p.toFixed(Math.round(p * 10000) % 100 ? 4 : 2).replace('.', ',')}`;
+const ContaLuz = ({ luz }) => <div className="porque"><p>Seu aluguel já inclui <b>{luz.cota} kWh</b> de luz por mês. kWh é o número do relógio de luz.</p>
+  <p>Você usou {luz.usado}. Passou {luz.usado - luz.cota}.</p><p>{luz.usado - luz.cota} × {kwh(luz.preco)} = <b>{reais(Math.round((luz.usado - luz.cota) * luz.preco * 100))}</b></p>
+  {luz.foto_id && <details><summary>Ver a foto do relógio</summary><img className="previa" src={`/api/arquivos/${luz.foto_id}`} alt="Foto do relógio de luz" /></details>}</div>;
+const NOME = { aluguel: 'o aluguel', luz: 'a luz', caucao: 'o caução', acerto: 'o acerto' };
+
 const Conta = ({ c, l }) => c.informada_em ? <div className="cartao"><b>{c.descricao}: {reais(c.valor_hoje)}</b><p>Você já avisou que pagou. Não precisa pagar de novo. Falta só o dono confirmar.</p></div> : <div className={`conta ${c.faltam < 0 ? 'ruim' : c.faltam <= 5 ? 'perto' : ''}`}>
-  {c.faltam > 5 && <b>Próxima conta. Ainda não venceu.</b>}<span>{c.descricao}</span><strong>{reais(c.valor_hoje)}</strong>
-  <span>{quando(c)}{c.valor_hoje > c.valor_centavos && ' (com multa e juros)'}</span>
-  <a className={`botao ${c.faltam > 5 ? 'claro' : ''}`} href={`#/pagar/${l.id}/${c.id}`}>{c.faltam > 5 ? 'Pagar antes' : 'Pagar agora'}</a>
+  <span><b>{c.descricao}</b></span><strong>{reais(c.valor_hoje)}</strong>
+  <span>{quando(c)}{c.valor_hoje > c.valor_centavos && ' (com multa e juros)'}</span>{c.luz && <ContaLuz luz={c.luz} />}
+  <a className={`botao ${c.faltam > 5 ? 'claro' : ''}`} href={`#/pagar/${l.id}/${c.id}`}>Pagar {NOME[c.tipo]}</a>
 </div>;
 
 function useLocacao(id) {
@@ -165,7 +171,7 @@ export function Pagar({ id, loc, dono }) {
     }
     setCopiado(true);
   };
-  return <Tela titulo={`Pagar ${reais(d.cobranca.valor_hoje)}`} voltar="#/"><p>{d.cobranca.descricao}. {quando(d.cobranca)}.</p>
+  return <Tela titulo={`Pagar ${reais(d.cobranca.valor_hoje)}`} voltar="#/"><p>{d.cobranca.descricao}. {quando(d.cobranca)}.</p>{d.luz && <ContaLuz luz={d.luz} />}
     {d.pix ? <>
       <h2>Pagar com Pix</h2>
       <ol><li>Toque em <b>Copiar código Pix</b>.</li><li>Abra o aplicativo do seu banco.</li><li>Entre em <b>Pix</b> e escolha <b>Pix copia e cola</b>.</li><li>Cole o código e confirme.</li></ol>
@@ -189,6 +195,7 @@ export function Pagamentos({ id }) {
   return <Tela titulo="Meus pagamentos" voltar="#/">
     <h2>Para pagar</h2>{abertas.length ? abertas.map((c) => <Conta key={c.id} c={c} l={l} />) : <p className="bom">Nenhuma conta agora.</p>}
     {esperando.length > 0 && <><h2>Esperando o dono confirmar</h2>{esperando.map((c) => <Conta key={c.id} c={c} l={l} />)}</>}
+    {l.leituras[0] && !l.leituras[0].inicial && l.leituras[0].usado <= l.leituras[0].cota && <p className="caixa">Luz: você usou {l.leituras[0].usado} kWh e o aluguel inclui {l.leituras[0].cota}. Não passou, então não tem conta a mais.</p>}
     <h2>Já pagos</h2>{pagas.length ? <ul className="lista">{pagas.map((c) => <li key={c.id}><span>{c.descricao}<small>Pago em {dataBR(c.paga_em)}</small></span><b>{reais(c.valor_pago_centavos)}</b></li>)}</ul> : <p>Nenhum pagamento ainda.</p>}
   </Tela>;
 }
@@ -198,7 +205,7 @@ export function MeuContrato({ id, dono }) {
   if (!l) return <Tela titulo="Meu contrato" voltar="#/"><Carregando erro={erro} tentar={r} /></Tela>;
   const arq = l.final_id ?? l.assinado_id ?? l.contrato_id;
   return <Tela titulo="Meu contrato" voltar="#/">
-    <div className="caixa"><p><b>{l.unidade}</b></p><p>Aluguel: {reais(l.valor_centavos)} por mês</p><p>Caução: {reais(l.caucao_centavos)}</p><p>De {dataBR(l.inicio)} até {dataBR(l.fim)}</p></div>
+    <div className="caixa"><p><b>{l.unidade}</b></p><p>Aluguel: {reais(l.valor_centavos)} por mês</p><p>Caução: {reais(l.caucao_centavos)}</p>{l.cota !== null && <p>Luz incluída: {l.cota} kWh por mês</p>}<p>De {dataBR(l.inicio)} até {dataBR(l.fim)}</p></div>
     {l.contrato_texto && <a className="botao claro" href={`#/lercontrato/${id}`}>Ler o contrato</a>}
     {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}
     {l.situacao === 'ativa' && <><h2>Quer sair?</h2>

@@ -26,7 +26,7 @@ const numeros = (s) => String(s ?? '').replace(/\D/g, '');
 const texto = (s, max = 500) => String(s ?? '').trim().slice(0, max);
 const centavos = (n, rotulo, min = 0) => { exige(Number.isInteger(n) && n >= min && n <= 100_000_000, `Confira o valor: ${rotulo}.`); return n; };
 
-const AJUSTES = { nome: '', documento: '', whatsapp: '', pix_chave: '', cidade: '', modelo_kitnet: MODELOS.kitnet, modelo_box: MODELOS.box };
+const AJUSTES = { nome: '', documento: '', whatsapp: '', pix_chave: '', cidade: '', luz_preco: '', modelo_kitnet: MODELOS.kitnet, modelo_box: MODELOS.box };
 export const DOCUMENTOS = { kitnet: ['frente', 'verso', 'renda'], box: ['frente', 'verso'] };
 const ABERTAS = "('analise','assinar','conferir','ativa')";
 
@@ -137,13 +137,15 @@ export function criarApp(db) {
     const valor = centavos(b.valor_centavos, 'aluguel', 1);
     const caucao = centavos(b.caucao_centavos, 'caução');
     exige(b.tipo !== 'kitnet' || caucao <= valor * 3, 'Na kitnet, o caução pode ser de no máximo 3 aluguéis.');
-    return [b.tipo, nome, texto(b.descricao), valor, caucao, Boolean(b.oculta)];
+    const cota = b.cota_kwh ?? null;
+    exige(cota === null || (Number.isInteger(cota) && cota >= 0 && cota <= 100000), 'Confira a luz incluída. Escreva só o número de kWh.');
+    return [b.tipo, nome, texto(b.descricao), valor, caucao, Boolean(b.oculta), cota];
   };
   app.post('/api/unidades', gestor, async (req, res) => {
-    res.json((await q('insert into unidades (tipo,nome,descricao,valor_centavos,caucao_centavos,oculta) values ($1,$2,$3,$4,$5,$6) returning *', dadosUnidade(req.body)))[0]);
+    res.json((await q('insert into unidades (tipo,nome,descricao,valor_centavos,caucao_centavos,oculta,cota_kwh) values ($1,$2,$3,$4,$5,$6,$7) returning *', dadosUnidade(req.body)))[0]);
   });
   app.put('/api/unidades/:id', gestor, async (req, res) => {
-    const [u] = await q('update unidades set tipo=$1,nome=$2,descricao=$3,valor_centavos=$4,caucao_centavos=$5,oculta=$6 where id=$7 returning *', [...dadosUnidade(req.body), req.params.id]);
+    const [u] = await q('update unidades set tipo=$1,nome=$2,descricao=$3,valor_centavos=$4,caucao_centavos=$5,oculta=$6,cota_kwh=$7 where id=$8 returning *', [...dadosUnidade(req.body), req.params.id]);
     exige(u, 'Unidade não encontrada.', 404);
     res.json(u);
   });
@@ -156,7 +158,7 @@ export function criarApp(db) {
   });
 
   // ---------- locações ----------
-  const SQL_LOCACAO = `select l.*, u.nome as unidade, u.tipo, u.descricao as unidade_descricao, u.valor_centavos as unidade_valor, u.caucao_centavos as unidade_caucao,
+  const SQL_LOCACAO = `select l.*, u.nome as unidade, u.tipo, u.descricao as unidade_descricao, u.valor_centavos as unidade_valor, u.caucao_centavos as unidade_caucao, coalesce(l.cota_kwh, u.cota_kwh) as cota,
     p.nome as inquilino, p.celular, p.cpf from locacoes l join unidades u on u.id = l.unidade_id join usuarios p on p.id = l.inquilino_id`;
   async function locacao(req, situacoes) {
     const [l] = await q(`${SQL_LOCACAO} where l.id = $1`, [Number(req.params.id) || 0]);
@@ -166,15 +168,16 @@ export function criarApp(db) {
   }
   async function detalhes(l) {
     await gerarCobrancas();
-    const [cobrancas, documentos, reclamacoes] = [
-      await q('select * from cobrancas where locacao_id = $1 order by vencimento, id', [l.id]),
+    const [cobrancas, documentos, reclamacoes, leituras] = [
+      await q('select * from cobrancas where locacao_id = $1 order by vencimento, tipo desc, id', [l.id]),
       await q('select tipo, arquivo_id from documentos where locacao_id = $1', [l.id]),
       await q('select * from reclamacoes where locacao_id = $1 order by id desc', [l.id]),
+      await q('select *, preco::float8 as preco from leituras where locacao_id = $1 order by id desc', [l.id]),
     ];
     return {
-      ...l, documentos, reclamacoes, documentos_pedidos: DOCUMENTOS[l.tipo],
+      ...l, documentos, reclamacoes, leituras, documentos_pedidos: DOCUMENTOS[l.tipo],
       fim: l.inicio && calc.somaMeses(l.inicio, l.meses),
-      cobrancas: cobrancas.map(verCobranca),
+      cobrancas: cobrancas.map((c) => ({ ...verCobranca(c), luz: leituras.find((x) => x.cobranca_id === c.id) })),
       saida_hoje: l.situacao === 'ativa' ? calc.multaSaida(l, calc.hoje()).valor : null,
     };
   }
@@ -246,16 +249,17 @@ export function criarApp(db) {
     const b = req.body;
     exige(calc.dataValida(b.inicio), 'Confira a data de início.');
     exige(Number.isInteger(b.meses) && b.meses >= 1 && b.meses <= 60, 'O prazo deve ser de 1 a 60 meses.');
-    const termos = { ...l, inicio: b.inicio, meses: b.meses, valor_centavos: centavos(b.valor_centavos, 'aluguel', 1), caucao_centavos: centavos(b.caucao_centavos, 'caução'), multa_centavos: centavos(b.multa_centavos, 'multa') };
+    const termos = { ...l, inicio: b.inicio, meses: b.meses, valor_centavos: centavos(b.valor_centavos, 'aluguel', 1), caucao_centavos: centavos(b.caucao_centavos, 'caução'), multa_centavos: centavos(b.multa_centavos, 'multa'), cota_kwh: l.cota };
     exige(l.tipo !== 'kitnet' || termos.caucao_centavos <= termos.valor_centavos * 3, 'Na kitnet, o caução pode ser de no máximo 3 aluguéis.');
     const ajustes = await lerAjustes();
     exige(ajustes.nome && ajustes.documento, 'Antes, preencha seu nome e CPF em Mais > Meus dados. Eles entram no contrato.');
+    exige(l.cota === null || Number(ajustes.luz_preco) > 0, 'Antes, preencha o preço do kWh em Mais > Meus dados. Ele entra no contrato.');
     const contrato = preencher(ajustes[`modelo_${l.tipo}`], { ajustes, usuario: { nome: l.inquilino, cpf: l.cpf, celular: l.celular }, unidade: { nome: l.unidade, descricao: l.unidade_descricao }, locacao: termos });
     const doc = await contratoPDF(contrato);
     await tx(async (fn) => {
       const id = await guardar(l.inquilino_id, doc, `contrato-${l.unidade}.pdf`, { fn });
-      await fn("update locacoes set situacao='assinar', inicio=$2, meses=$3, valor_centavos=$4, caucao_centavos=$5, multa_centavos=$6, contrato_id=$7, contrato_texto=$8 where id=$1",
-        [l.id, termos.inicio, termos.meses, termos.valor_centavos, termos.caucao_centavos, termos.multa_centavos, id, contrato]);
+      await fn("update locacoes set situacao='assinar', inicio=$2, meses=$3, valor_centavos=$4, caucao_centavos=$5, multa_centavos=$6, contrato_id=$7, contrato_texto=$8, cota_kwh=$9 where id=$1",
+        [l.id, termos.inicio, termos.meses, termos.valor_centavos, termos.caucao_centavos, termos.multa_centavos, id, contrato, l.cota]);
       if (l.contrato_id) await fn('delete from arquivos where id=$1', [l.contrato_id]);
     });
     res.json({ ok: true });
@@ -366,7 +370,8 @@ export function criarApp(db) {
   app.get('/api/cobrancas/:id/pagar', logado, async (req, res) => {
     const c = await cobranca(req);
     exige(c.situacao === 'aberta', 'Essa conta já foi paga.', 409);
-    const base = { cobranca: verCobranca(c), boleto_url: c.boleto_url };
+    const [luz] = c.tipo === 'luz' ? await q('select usado, cota, preco::float8 as preco, foto_id from leituras where cobranca_id=$1', [c.id]) : [];
+    const base = { cobranca: verCobranca(c), boleto_url: c.boleto_url, luz };
     if (c.asaas_id && asaas.asaasLigado()) {
       try {
         const p = await asaas.pixDaCobranca(c.asaas_id);
@@ -423,6 +428,77 @@ export function criarApp(db) {
     res.json({ ok: true });
   });
 
+  // ---------- luz ----------
+  // Uma linha por locação ativa com cota. "ultima" é a leitura que serve de ponto de partida.
+  const locacoesComLuz = async () => {
+    const lista = await q(`${SQL_LOCACAO} where l.situacao='ativa' and coalesce(l.cota_kwh, u.cota_kwh) is not null order by u.nome`);
+    const ultimas = await q('select distinct on (locacao_id) *, preco::float8 as preco from leituras order by locacao_id, id desc');
+    return lista.map((l) => {
+      const ultima = ultimas.find((x) => x.locacao_id === l.id) ?? null;
+      return { id: l.id, unidade: l.unidade, inquilino: l.inquilino, inicio: l.inicio, cota: l.cota, ultima, ler: !ultima || calc.dias(ultima.data, calc.hoje()) >= 28 };
+    });
+  };
+  app.get('/api/luz', gestor, async (_req, res) => res.json({ preco: Number((await lerAjustes()).luz_preco) || 0, lista: await locacoesComLuz() }));
+
+  app.post('/api/locacoes/:id/leitura', gestor, async (req, res) => {
+    const l = await locacao(req, ['ativa']);
+    exige(l.cota !== null, 'Primeiro diga quanta luz está incluída, em Unidades.');
+    const { medidor, inicial } = req.body;
+    const data = req.body.data || calc.hoje();
+    exige(Number.isInteger(medidor) && medidor >= 0 && medidor <= 99_999_999, 'Escreva o número que aparece no medidor.');
+    exige(calc.dataValida(data) && data <= calc.hoje() && data >= l.inicio, 'Confira o dia da leitura.');
+    const preco = Number((await lerAjustes()).luz_preco);
+    const r = await tx(async (fn) => {
+      await fn('select id from locacoes where id=$1 for update', [l.id]); // dois toques seguidos não criam duas contas
+      const [ultima] = await fn('select * from leituras where locacao_id=$1 order by id desc limit 1', [l.id]);
+      if (!ultima || inicial === true) {
+        exige(!ultima || data >= ultima.data, 'Esse dia é antes da última leitura.');
+        await fn('insert into leituras (locacao_id,data,medidor,inicial) values ($1,$2,$3,true)', [l.id, data, medidor]);
+        return { inicial: true };
+      }
+      exige(preco > 0, 'Antes, preencha o preço do kWh em Mais > Meus dados.');
+      exige(data > ultima.data, 'Já existe uma leitura nesse dia ou depois dele.');
+      exige(medidor >= ultima.medidor, `O número não pode ser menor que o da última leitura (${ultima.medidor}). Confira o medidor.`);
+      const conta = calc.contaLuz({ anterior: ultima.medidor, atual: medidor, desde: ultima.data, ate: data, cota: l.cota, preco });
+      if (req.body.simular) return conta;
+      let cobrancaId = null;
+      if (conta.valor > 0) {
+        // vence junto com o próximo aluguel, com pelo menos 5 dias para pagar
+        let i = 1;
+        while (calc.somaMeses(l.inicio, i) < calc.somaDias(calc.hoje(), 5)) i++;
+        const [c] = await fn("insert into cobrancas (locacao_id,tipo,descricao,periodo_inicio,periodo_fim,vencimento,valor_centavos) values ($1,'luz',$2,$3,$4,$5,$6) on conflict do nothing returning id",
+          [l.id, `Luz a mais de ${calc.dataBR(ultima.data).slice(0, 5)} a ${calc.dataBR(data).slice(0, 5)}`, ultima.data, data, calc.somaMeses(l.inicio, i), conta.valor]);
+        exige(c, 'Já existe uma conta de luz para o próximo vencimento. Se foi engano, desfaça a última leitura.', 409);
+        cobrancaId = c.id;
+      }
+      const [n] = await fn('insert into leituras (locacao_id,data,medidor,usado,cota,preco,cobranca_id) values ($1,$2,$3,$4,$5,$6,$7) returning id', [l.id, data, medidor, conta.usado, conta.cota, preco, cobrancaId]);
+      return { ...conta, id: n.id };
+    });
+    if (r.id) await gerarCobrancas();
+    res.json(r);
+  });
+  app.put('/api/leituras/:id/foto', gestor, corpoArquivo[1], async (req, res) => {
+    temArquivo(req);
+    const [r] = await q('select r.id, l.inquilino_id from leituras r join locacoes l on l.id=r.locacao_id where r.id=$1', [Number(req.params.id) || 0]);
+    exige(r, 'Leitura não encontrada.', 404);
+    exige(tipoReal(req.body)?.startsWith('image/'), 'Envie uma foto.');
+    await q('update leituras set foto_id=$1 where id=$2', [await guardar(r.inquilino_id, req.body, 'medidor'), r.id]);
+    res.json({ ok: true });
+  });
+  app.post('/api/locacoes/:id/leitura/desfazer', gestor, async (req, res) => {
+    const l = await locacao(req, ['ativa']);
+    const [u] = await q('select r.*, c.situacao, c.asaas_id from leituras r left join cobrancas c on c.id=r.cobranca_id where r.locacao_id=$1 order by r.id desc limit 1', [l.id]);
+    exige(u, 'Não há leitura para desfazer.');
+    exige(u.situacao !== 'paga', 'Essa conta de luz já foi paga. Não dá para desfazer.');
+    await tx(async (fn) => {
+      await fn('delete from leituras where id=$1', [u.id]);
+      if (u.cobranca_id) await fn('delete from cobrancas where id=$1', [u.cobranca_id]);
+      if (u.foto_id) await fn('delete from arquivos where id=$1', [u.foto_id]);
+    });
+    if (u.asaas_id && asaas.asaasLigado()) await asaas.apagarCobranca(u.asaas_id).catch((e) => console.error(e.message));
+    res.json({ ok: true });
+  });
+
   // ---------- reclamações ----------
   app.post('/api/locacoes/:id/reclamacoes', logado, async (req, res) => {
     const l = await locacao(req, ['ativa']);
@@ -456,6 +532,7 @@ export function criarApp(db) {
       recebido, automatico: asaas.asaasLigado(), cobrancas: abertas,
       atrasado: abertas.filter((c) => c.faltam < 0).reduce((t, c) => t + c.valor_hoje, 0),
       pedidos: await q(`${SQL_LOCACAO} where l.situacao in ('analise','assinar','conferir') order by l.id`),
+      luz: (await locacoesComLuz()).filter((x) => x.ler).length,
       reclamacoes: await q("select r.*, p.nome, p.celular, u.nome as unidade from reclamacoes r join locacoes l on l.id=r.locacao_id join usuarios p on p.id=l.inquilino_id join unidades u on u.id=l.unidade_id order by (r.situacao='resolvida'), r.id desc limit 100"),
     });
   });
@@ -472,6 +549,7 @@ export function criarApp(db) {
       if (typeof req.body[k] !== 'string') continue;
       let v = req.body[k].trim().slice(0, 20000);
       if (k === 'whatsapp') { v = numeros(v); exige(!v || /^\d{10,11}$/.test(v), 'Confira o WhatsApp. Escreva o DDD e o número.'); }
+      if (k === 'luz_preco') { v = v.replace(',', '.'); exige(!v || (/^\d{1,2}(\.\d{1,4})?$/.test(v) && Number(v) > 0), 'Confira o preço do kWh. Exemplo: 0,95.', 400, 'luz_preco'); }
       if (k === 'pix_chave') exige(v.length <= 77 && !/\s/.test(v), 'Confira a chave Pix. Ela não tem espaços.');
       await q('insert into ajustes values ($1,$2) on conflict (chave) do update set valor=excluded.valor', [k, v]);
     }
@@ -499,7 +577,7 @@ export function criarApp(db) {
         .map((l) => l.map(cel).join(';')).join('\r\n');
       return res.attachment(`receitas-${mes}.csv`).type('text/csv').send('\ufeff' + csv);
     }
-    res.json({ linhas, caucoes, total });
+    res.json({ linhas, caucoes, total, luz: linhas.filter((l) => l.tipo === 'luz').reduce((t, l) => t + l.valor, 0) });
   });
 
   // ---------- telas e erros ----------

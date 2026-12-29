@@ -22,8 +22,8 @@ function App() {
   const sair = async () => { await api('/sair', { corpo: {} }).catch(() => {}); await buscar(); ir('#/ver'); };
 
   if (eu?.papel === 'gestor') {
-    const telas = { unidades: <G.Unidades />, editar: <G.EditarUnidade key={a} id={a} />, locacoes: <G.Locacoes />, locacao: <G.Locacao key={a} id={a} />, mais: <G.Mais sair={sair} />, chamados: <G.Chamados />, relatorio: <G.Relatorio />, dados: <G.Dados key="d" />, modelos: <G.Dados key="m" modelos /> };
-    const aba = { unidades: 1, editar: 1, locacoes: 2, locacao: 2, mais: 3, chamados: 3, relatorio: 3, dados: 3, modelos: 3 }[tela] ?? 0;
+    const telas = { unidades: <G.Unidades />, editar: <G.EditarUnidade key={a} id={a} />, locacoes: <G.Locacoes />, locacao: <G.Locacao key={a} id={a} />, mais: <G.Mais sair={sair} />, chamados: <G.Chamados />, relatorio: <G.Relatorio />, luz: <G.Luz />, dados: <G.Dados key="d" />, modelos: <G.Dados key="m" modelos /> };
+    const aba = { unidades: 1, editar: 1, locacoes: 2, locacao: 2, mais: 3, chamados: 3, luz: 3, relatorio: 3, dados: 3, modelos: 3 }[tela] ?? 0;
     return <div className="com-abas">{telas[tela] ?? <G.Painel eu={eu} />}
       <nav>{[['#/', 'Início'], ['#/unidades', 'Unidades'], ['#/locacoes', 'Aluguéis'], ['#/mais', 'Mais']].map(([h, t], i) => <a key={h} href={h} aria-current={i === aba ? 'page' : undefined}>{t}</a>)}</nav></div>;
   }

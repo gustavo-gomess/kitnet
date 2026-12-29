@@ -34,6 +34,14 @@ export function mesesDeAluguel(inicio, ate) {
   }
 }
 
+// Luz: a cota é por mês. Leitura atrasada soma a cota dos meses que passaram, para não cobrar a mais.
+export function contaLuz({ anterior, atual, desde, ate, cota, preco }) {
+  const meses = Math.max(1, Math.round(dias(desde, ate) / 30));
+  const usado = atual - anterior;
+  const extra = Math.max(0, usado - cota * meses);
+  return { usado, cota: cota * meses, extra, valor: Math.round(extra * preco * 100) };
+}
+
 // Multa por sair antes: proporcional aos dias que faltam (Lei 8.245, art. 4º).
 export function multaSaida({ inicio, meses, multa_centavos }, saida) {
   const fim = somaMeses(inicio, meses);
@@ -59,6 +67,7 @@ export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos =
       creditos.push({ texto: `${c.descricao} pago e não usado`, valor: Math.round((c.valor_centavos * (total - usados)) / total) });
     }
   }
+  for (const c of cobrancas.filter((x) => x.tipo === 'luz' && x.situacao === 'aberta')) debitos.push({ texto: c.descricao, valor: c.valor_centavos });
   if (danos > 0) debitos.push({ texto: 'Consertos no imóvel', valor: danos });
   const caucao = cobrancas.find((c) => c.tipo === 'caucao' && c.situacao === 'paga');
   if (caucao) creditos.push({ texto: 'Caução pago na entrada', valor: caucao.valor_centavos });

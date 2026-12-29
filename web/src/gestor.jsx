@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, centavos, cpfBR, dataBR, foneBR, hoje, reais, semCentavos, zap } from './api.js';
+import { api, centavos, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
 import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, Tela, ir, useAcao, useDados } from './ui.jsx';
 
 const Valor = (p) => <Campo inputMode="decimal" {...p} />;
@@ -26,12 +26,13 @@ export function Painel({ eu }) {
   const esperando = d.pedidos.filter((p) => p.situacao !== 'assinar');
   const cobrar = d.cobrancas.filter((c) => c.faltam <= 5 || c.informada_em);
   const chamados = d.reclamacoes.filter((r) => r.situacao !== 'resolvida');
-  const nada = !esperando.length && !cobrar.length && !chamados.length;
+  const nada = !d.luz && !esperando.length && !cobrar.length && !chamados.length;
   return <Tela titulo={`Olá, ${eu.nome.split(' ')[0]}`}>
     {aj && !(aj.nome && aj.documento && aj.pix_chave && aj.whatsapp) && <div className="caixa atencao"><b>Falta completar seus dados</b><p>Nome, CPF, WhatsApp e chave Pix são usados no contrato e nos pagamentos.</p><a className="botao" href="#/dados">Completar agora</a></div>}
     <div className="numeros"><div><small>Recebido neste mês</small><b>{reais(d.recebido)}</b></div><div className={d.atrasado ? 'ruim' : ''}><small>Atrasado</small><b>{reais(d.atrasado)}</b></div></div>
     {nada && <p className="bom">Tudo em dia. Nada para resolver agora.</p>}
     {esperando.length > 0 && <><h2>Pedidos para resolver</h2>{esperando.map((p) => <a key={p.id} className="cartao toque" href={`#/locacao/${p.id}`}><b>{p.inquilino}</b><p>{p.unidade}</p><small className="selo aberta">{SITUACAO[p.situacao]}</small></a>)}</>}
+    {d.luz > 0 && <a className="cartao toque" href="#/luz"><b>Hora de ler a luz</b><p>{d.luz === 1 ? '1 medidor para anotar' : `${d.luz} medidores para anotar`}. Toque para começar.</p></a>}
     {cobrar.length > 0 && <><h2>Pagamentos</h2>{cobrar.map((c) => <div key={c.id} className="cartao"><b>{c.nome}</b><p>{c.unidade}: {c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p>
       {c.informada_em ? <p className="caixa atencao">A pessoa disse que pagou. Confira no seu banco.</p>
         : <a className="botao zap" target="_blank" rel="noreferrer" href={zap(c.celular, recado(c))} onClick={() => api(`/cobrancas/${c.id}/avisada`, { corpo: {} }).then(recarregar, () => {})}>{c.avisada_em ? `Avisar de novo (avisado em ${new Date(c.avisada_em).toLocaleDateString('pt-BR')})` : 'Avisar pelo WhatsApp'}</a>}
@@ -73,13 +74,13 @@ export function EditarUnidade({ id }) {
   return <FormUnidade key={id} u={u} recarregar={r} />;
 }
 function FormUnidade({ u, recarregar }) {
-  const [f, setF] = useState({ tipo: u?.tipo ?? 'kitnet', nome: u?.nome ?? '', descricao: u?.descricao ?? '', valor: u ? semCentavos(u.valor_centavos) : '', caucao: u ? semCentavos(u.caucao_centavos) : '', oculta: u?.oculta ?? false });
+  const [f, setF] = useState({ tipo: u?.tipo ?? 'kitnet', nome: u?.nome ?? '', descricao: u?.descricao ?? '', valor: u ? semCentavos(u.valor_centavos) : '', caucao: u ? semCentavos(u.caucao_centavos) : '', oculta: u?.oculta ?? false, cota: u?.cota_kwh ?? '' });
   const a = useAcao();
   const c = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   return <Tela titulo={u ? u.nome : 'Nova kitnet ou box'} voltar="#/unidades">
     {u && <><Foto id={u.foto_id} tipo={u.tipo} /><Enviar tipo="claro" aceita="image/*" caminho={`/unidades/${u.id}/foto`} aoEnviar={recarregar}>{u.foto_id ? 'Trocar a foto' : 'Colocar uma foto'}</Enviar></>}
     <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => {
-      const corpo = { ...f, valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao || '0') };
+      const corpo = { ...f, valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao || '0'), cota_kwh: String(f.cota).trim() === '' ? null : Number(f.cota) };
       const x = await api(u ? `/unidades/${u.id}` : '/unidades', { metodo: u ? 'PUT' : 'POST', corpo });
       ir(u ? '#/unidades' : `#/editar/${x.id}`);
     }); }}>
@@ -88,6 +89,7 @@ function FormUnidade({ u, recarregar }) {
       <Campo rotulo="Como é" linhas={3} placeholder="Tamanho, andar, o que está incluso" {...c('descricao')} />
       <Valor rotulo="Aluguel por mês (R$)" placeholder="800,00" {...c('valor')} />
       <Valor rotulo="Caução (R$)" ajuda={f.tipo === 'kitnet' ? 'No máximo 3 aluguéis.' : ''} placeholder="800,00" {...c('caucao')} />
+      <Campo rotulo="Luz incluída por mês (kWh)" ajuda="O que passar disso é cobrado à parte. Deixe vazio se não cobra luz." inputMode="numeric" placeholder="100" {...c('cota')} />
       <label className="marca"><input type="checkbox" checked={f.oculta} onChange={(e) => setF({ ...f, oculta: e.target.checked })} /> Esconder dos interessados (em reforma, por exemplo)</label>
       <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao><Erro>{a.erro}</Erro></form>
     {!u && <p className="miudo">Depois de salvar, você pode colocar uma foto.</p>}
@@ -179,6 +181,7 @@ function Saida({ l, feito }) {
   }, [aberto, chave]);
   if (!aberto) return <Botao tipo="claro" onClick={() => setAberto(true)}>A pessoa vai sair</Botao>;
   return <div className="cartao"><h2>Conta da saída</h2>
+    {l.cota !== null && <p className="caixa">Antes de encerrar, anote a luz até hoje em <a href="#/luz">Luz dos inquilinos</a>. Ela entra nesta conta.</p>}
     <Campo rotulo="Dia da saída" type="date" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} />
     <Valor rotulo="Rendimento da poupança do caução (R$)" placeholder="0,00" value={f.rendimento} onChange={(e) => setF({ ...f, rendimento: e.target.value })} />
     <Valor rotulo="Consertos no imóvel (R$)" placeholder="0,00" value={f.danos} onChange={(e) => setF({ ...f, danos: e.target.value })} />
@@ -192,14 +195,53 @@ function Saida({ l, feito }) {
 }
 
 export function Mais({ sair }) {
-  return <Tela titulo="Mais"><a className="botao claro" href="#/relatorio">Relatório da contadora</a><a className="botao claro" href="#/chamados">Problemas avisados</a><a className="botao claro" href="#/dados">Meus dados e Pix</a><a className="botao claro" href="#/modelos">Texto dos contratos</a><Botao tipo="link" onClick={sair}>Sair do app</Botao></Tela>;
+  return <Tela titulo="Mais"><a className="botao claro" href="#/luz">Luz dos inquilinos</a><a className="botao claro" href="#/relatorio">Relatório da contadora</a><a className="botao claro" href="#/chamados">Problemas avisados</a><a className="botao claro" href="#/dados">Meus dados e Pix</a><a className="botao claro" href="#/modelos">Texto dos contratos</a><Botao tipo="link" onClick={sair}>Sair do app</Botao></Tela>;
+}
+
+export function Luz() {
+  const [d, r, erro] = useDados('/luz');
+  if (!d) return <Tela titulo="Luz dos inquilinos" voltar="#/mais"><Carregando erro={erro} tentar={r} /></Tela>;
+  return <Tela titulo="Luz dos inquilinos" voltar="#/mais">
+    <p>Uma vez por mês, anote o número de cada medidor. O app faz a conta e cobra só o que passou.</p>
+    {!d.preco && <div className="caixa atencao"><p>Falta dizer o preço do kWh.</p><a className="botao" href="#/dados">Colocar o preço</a></div>}
+    {!d.lista.length && <div className="caixa"><p>Nenhum inquilino com cota de luz. A cota é definida em cada kitnet.</p><a className="botao claro" href="#/unidades">Ver unidades</a></div>}
+    {[...d.lista].sort((a, b) => b.ler - a.ler).map((l) => <Medidor key={`${l.id}-${l.ultima?.id}`} l={l} preco={d.preco} feito={r} />)}
+  </Tela>;
+}
+
+function Medidor({ l, preco, feito }) {
+  const [n, setN] = useState('');
+  const [conta, setConta] = useState(null);
+  const [troca, setTroca] = useState(false);
+  const [foto, setFoto] = useState(null);
+  const a = useAcao();
+  const u = l.ultima;
+  const base = !u || troca;
+  const enviar = (extra) => api(`/locacoes/${l.id}/leitura`, { corpo: { medidor: n.trim() === '' ? null : Number(n), ...extra } });
+  return <div className="cartao"><b>{l.unidade}</b><p>{l.inquilino}. Cota: {l.cota} kWh por mês.</p>
+    {u && <p className="miudo">Última leitura: {u.medidor} em {dataBR(u.data)}.{!u.inicial && ` Usou ${u.usado} kWh.`}</p>}
+    {!u && <p className="caixa">Primeira leitura. Ela só marca o começo e não cobra nada.</p>}
+    {u && !l.ler && !troca && <p className="miudo">A próxima leitura é daqui a cerca de um mês. Se a pessoa for sair, anote antes.</p>}
+    {conta ? <div className="pergunta"><p>Usou <b>{conta.usado} kWh</b>. Incluído: {conta.cota} kWh.</p>
+      <p>{conta.extra > 0 ? <>Passou {conta.extra} kWh × R$ {String(preco).replace('.', ',')} = <b>{reais(conta.valor)}</b></> : <b>Não passou da cota. Nada a cobrar.</b>}</p>
+      {foto && <img className="previa" src={foto.url} alt="Foto do medidor" />}
+      <label className="botao link">{foto ? 'Trocar a foto' : 'Juntar foto do medidor (se quiser)'}<input type="file" accept="image/*" className="escondido" onChange={(e) => { const f = e.target.files[0]; if (f) a.fazer(async () => { const dados = await prepararArquivo(f); setFoto({ dados, url: URL.createObjectURL(dados) }); }); }} /></label>
+      <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { const x = await enviar({}); if (foto) await api(`/leituras/${x.id}/foto`, { arquivo: foto.dados }).catch(() => {}); await feito(); })}>{conta.valor > 0 ? 'Cobrar do inquilino' : 'Salvar a leitura'}</Botao>
+      <Botao tipo="claro" onClick={() => setConta(null)}>Corrigir o número</Botao><Erro>{a.erro}</Erro></div>
+      : <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { if (base) { await enviar({ inicial: true }); await feito(); } else setConta(await enviar({ simular: true })); }); }}>
+        <Campo rotulo={troca ? 'Número do medidor novo' : 'Número no medidor hoje'} inputMode="numeric" value={n} onChange={(e) => setN(e.target.value.replace(/\D/g, ''))} />
+        <Botao type="submit" tipo={l.ler || troca ? '' : 'claro'} ocupado={a.ocupado}>{base ? 'Marcar o começo' : 'Fazer a conta'}</Botao><Erro>{a.erro}</Erro></form>}
+    {u && !conta && <details><summary>Corrigir ou trocar medidor</summary>
+      <Confirmar tipo="claro" botao="Apagar a última leitura" pergunta="Apagar? A conta de luz dela também some." sim="Sim, apagar" acao={async () => { await api(`/locacoes/${l.id}/leitura/desfazer`, { corpo: {} }); await feito(); }} />
+      <Botao tipo="claro" onClick={() => setTroca(!troca)}>{troca ? 'Não troquei o medidor' : 'O medidor foi trocado'}</Botao></details>}
+  </div>;
 }
 
 export function Relatorio() {
   const [mes, setMes] = useState(hoje().slice(0, 7));
   const [d, r, erro] = useDados(`/relatorio?mes=${mes}`);
   return <Tela titulo="Relatório da contadora" voltar="#/mais"><Campo rotulo="Mês" type="month" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} />
-    {!d ? <Carregando erro={erro} tentar={r} /> : <><p className="preco">Total: {reais(d.total)}</p>
+    {!d ? <Carregando erro={erro} tentar={r} /> : <><p className="preco">Total: {reais(d.total)}</p>{d.luz > 0 && <p>Desse total, {reais(d.luz)} são de luz a mais.</p>}
       {d.linhas.length ? <ul className="lista">{d.linhas.map((l, i) => <li key={i}><span>{l.nome}<small>{dataBR(l.paga_em)}. {l.unidade}, {l.descricao}</small></span><b>{reais(l.valor)}</b></li>)}</ul> : <p>Nenhuma receita neste mês.</p>}
       {d.caucoes.length > 0 && <p className="caixa">Caução recebido no mês: {reais(d.caucoes.reduce((t, c) => t + c.valor, 0))}. Não entra no total, porque é um dinheiro guardado.</p>}
       <a className="botao" href={`/api/relatorio?mes=${mes}&formato=pdf`} download>Baixar em PDF</a><a className="botao claro" href={`/api/relatorio?mes=${mes}&formato=csv`} download>Baixar planilha</a></>}
@@ -210,13 +252,13 @@ export function Dados({ modelos }) {
   const [d, r, erro] = useDados('/ajustes');
   if (!d) return <Tela voltar="#/mais"><Carregando erro={erro} tentar={r} /></Tela>;
   return modelos ? <Form d={d} titulo="Texto dos contratos" linhas={18} campos={[['modelo_kitnet', 'Contrato de kitnet', 'Os pedaços entre {{ }} são trocados sozinhos. Não apague.'], ['modelo_box', 'Contrato de box', '']]} />
-    : <Form d={d} titulo="Meus dados e Pix" campos={[['nome', 'Seu nome completo', 'Aparece no contrato e no Pix.'], ['documento', 'Seu CPF ou CNPJ', ''], ['whatsapp', 'Seu WhatsApp com DDD', 'Os inquilinos falam com você por ele.'], ['pix_chave', 'Sua chave Pix', 'CPF ou CNPJ só com números, e-mail, chave aleatória, ou celular com +55 na frente.'], ['cidade', 'Sua cidade', '']]} />;
+    : <Form d={d} titulo="Meus dados e Pix" campos={[['nome', 'Seu nome completo', 'Aparece no contrato e no Pix.'], ['documento', 'Seu CPF ou CNPJ', ''], ['whatsapp', 'Seu WhatsApp com DDD', 'Os inquilinos falam com você por ele.'], ['pix_chave', 'Sua chave Pix', 'CPF ou CNPJ só com números, e-mail, chave aleatória, ou celular com +55 na frente.'], ['cidade', 'Sua cidade', ''], ['luz_preco', 'Preço de cada kWh a mais (R$)', 'Para cobrar a luz que passar da cota. Exemplo: 0,95. Veja o valor na conta da distribuidora.']]} />;
 }
 function Form({ d, titulo, campos, linhas }) {
   const [f, setF] = useState(d);
   const [ok, setOk] = useState(false);
   const a = useAcao();
   return <Tela titulo={titulo} voltar="#/mais"><form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { await api('/ajustes', { metodo: 'PUT', corpo: Object.fromEntries(campos.map(([k]) => [k, f[k]])) }); setOk(true); }); }}>
-    {campos.map(([k, rotulo, ajuda]) => <Campo key={k} rotulo={rotulo} ajuda={ajuda} linhas={linhas} value={f[k]} onChange={(e) => { setOk(false); setF({ ...f, [k]: e.target.value }); }} />)}
-    <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao>{ok && <p className="bom">Salvo.</p>}<Erro>{a.erro}</Erro></form></Tela>;
+    {campos.map(([k, rotulo, ajuda]) => <Campo key={k} erro={a.erroDe(k)} rotulo={rotulo} ajuda={ajuda} linhas={linhas} value={f[k]} onChange={(e) => { setOk(false); setF({ ...f, [k]: e.target.value }); }} />)}
+    <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao>{ok && <p className="bom">Salvo.</p>}<Erro>{a.erroGeral}</Erro></form></Tela>;
 }

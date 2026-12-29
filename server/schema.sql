@@ -95,3 +95,21 @@ create table if not exists ajustes (
   chave text primary key,
   valor text not null
 );
+
+-- Luz: cada unidade tem uma cota incluída no aluguel. O que passar vira cobrança extra.
+alter table unidades add column if not exists cota_kwh int check (cota_kwh >= 0);
+alter table locacoes add column if not exists cota_kwh int;
+alter table cobrancas drop constraint if exists cobrancas_tipo_check;
+alter table cobrancas add constraint cobrancas_tipo_check check (tipo in ('aluguel','caucao','acerto','luz'));
+create table if not exists leituras (
+  id serial primary key,
+  locacao_id int not null references locacoes(id),
+  data date not null,
+  medidor int not null check (medidor >= 0),
+  inicial boolean not null default false,
+  usado int not null default 0,
+  cota int not null default 0,
+  preco numeric(10,4) not null default 0,
+  cobranca_id int references cobrancas(id),
+  foto_id text references arquivos(id)
+);

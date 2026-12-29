@@ -11,6 +11,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Faz o cadastro e envia fotos dos documentos, um por tela
 - Lê o contrato, assina no site do Gov.br e envia de volta
 - Paga com Pix copia e cola ou QR Code, e vê o que já pagou
+- Vê por que a luz veio a mais: quanto usou, quanto está incluído e a conta
 - Avisa um problema com foto e acompanha a resposta
 - Vê quanto pagaria se saísse antes do prazo
 
@@ -18,6 +19,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Tela inicial com o que resolver hoje: pedidos, pagamentos e problemas
 - Cadastra unidades, aprova pedidos e gera o contrato em PDF
 - Lembra o inquilino pelo WhatsApp 5 dias antes do vencimento, com a mensagem pronta
+- Anota o medidor de luz uma vez por mês, e o app cobra só o que passou da cota
 - Faz a conta da saída: multa proporcional, dias usados, consertos e saldo do caução
 - Baixa o relatório do mês para a contadora em PDF ou planilha
 
@@ -61,6 +63,7 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - Atraso no aluguel: 2% de multa e 1% de juros ao mês, por dia.
 - Sair antes: multa cheia × dias que faltam ÷ dias do contrato. Pode ser descontada do caução.
 - Na kitnet, o caução é de no máximo 3 aluguéis.
+- Luz: cada unidade pode ter uma cota de kWh por mês incluída. O que passar é cobrado à parte, no vencimento do próximo aluguel. Cota não usada não acumula.
 - Caução não entra como receita. O que for descontado dele na saída entra.
 - Se o pedido não é aprovado, os documentos são apagados.
 
@@ -69,7 +72,9 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - Prazo sugerido de 6 meses e multa cheia igual ao caução. O gestor pode mudar em cada contrato.
 - O gestor aprova todo pedido, inclusive de box.
 - Kitnet pede RG ou CNH e comprovante de renda. Box pede só RG ou CNH.
-- Água e luz não são cobradas à parte.
+- Cada kitnet com cota de luz tem um medidor próprio. Sem ele não dá para saber quem usou o quê.
+- Água não é cobrada à parte.
+- A cláusula de luz separa essa despesa do aluguel. Peça para o advogado conferir junto com as regras de energia solar (Lei 14.300).
 - Os textos dos contratos são **modelos**. Um advogado precisa revisar antes do uso. Dá para mudar em Mais > Texto dos contratos.
 
 ## Pagamentos
@@ -80,11 +85,15 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 
 ## Publicar
 
+**Jeito mais barato:** só Neon (grátis) e Render (US$ 7 por mês). Nesse caso, pule o passo 3. O trabalho do gestor substitui serviços pagos: ele confere o Pix no banco, manda o lembrete pronto pelo WhatsApp e anota o medidor.
+
 1. **Neon:** crie o projeto e copie o endereço de conexão. As tabelas são criadas sozinhas quando o app liga.
 2. **Render:** crie um Blueprint com este repositório (usa `render.yaml`) e preencha `DATABASE_URL`, `GESTOR_CELULAR` e `GESTOR_SENHA`. Aqui o app já funciona inteiro, com telas e tudo.
-3. **Vercel:** troque o endereço em `vercel.json` pelo do Render e importe o repositório.
+3. **Vercel (opcional):** troque o endereço em `vercel.json` pelo do Render e importe o repositório.
 
-O plano grátis do Render dorme depois de 15 minutos parado, e o da Vercel é só para uso não comercial. Servem para testar. Com inquilinos de verdade, use planos pagos, ou fique só com o Render.
+O plano grátis do Render dorme depois de 15 minutos parado, e o da Vercel é só para uso não comercial. Servem para testar. Com inquilinos de verdade, use o plano pago do Render.
+
+O Neon grátis só volta até 6 horas no tempo. Guarde uma cópia do banco todo mês (`pg_dump "$DATABASE_URL" > copia.sql`), fora do repositório.
 
 ## Agentes
 
