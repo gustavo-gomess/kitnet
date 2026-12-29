@@ -37,4 +37,5 @@ export async function criarCobranca(cliente, c) {
 }
 
 export const pixDaCobranca = (id) => chamar('GET', `/payments/${id}/pixQrCode`);
+export const mudarValor = (c, centavos) => chamar('PUT', `/payments/${c.asaas_id}`, { billingType: 'BOLETO', value: centavos / 100, dueDate: c.vencimento });
 export const apagarCobranca = (id) => chamar('DELETE', `/payments/${id}`);

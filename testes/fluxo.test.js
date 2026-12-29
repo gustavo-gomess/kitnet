@@ -137,6 +137,7 @@ test('do anúncio ao fim do aluguel', async () => {
   v = (await ana('GET', `/locacoes/${l.id}`)).j;
   assert.equal(v.cobrancas.filter((c) => c.situacao === 'aberta').length, 0);
   assert.equal(v.saldo_saida_centavos, conta.saldo, 'o valor a devolver fica guardado');
+  assert.deepEqual(v.conta_saida, { creditos: conta.creditos, debitos: conta.debitos }, 'e a conta que explica o valor também');
 
   // agora o Beto consegue, e o gestor recusa: documentos somem
   assert.equal((await beto('POST', `/locacoes/${lb.id}/enviar`, {})).status, 200);
@@ -188,6 +189,7 @@ test('cadastros do gestor: confere antes de gravar', async () => {
   for (const [campo, ruins] of Object.entries({
     nome: ['', '  '], documento: ['', '123', 'abc', '52998224724'], whatsapp: ['abc', '123', '+1 11 90000-0001 22'],
     pix_chave: ['abc', '1133334444', '12345678901', 'a@b', '+55 11 3333-4444', 'CPF 52998224725'], luz_preco: ['95', '10', '0', 'R$'],
+    modelo_renovacao: ['Texto sem nada', `${antes.modelo_renovacao} {{valorr}}`], modelo_kitnet: [antes.modelo_kitnet.replaceAll('{{aluguel}}', '')],
   })) for (const v of ruins) {
     const r = await salvar({ cidade: 'Não Grava', [campo]: v });
     assert.deepEqual([r.status, r.j.campo], [400, campo], `${campo}: "${v}"`);
@@ -203,7 +205,7 @@ test('cadastros do gestor: confere antes de gravar', async () => {
     ['pix_chave', '(11) 90000-0001', '+5511900000001'], ['pix_chave', '+5511900000001', '+5511900000001'],
     ['pix_chave', '123E4567-e89b-12d3-a456-426614174000', '123e4567-e89b-12d3-a456-426614174000'], ['pix_chave', 'Dono@Exemplo.com.br', 'dono@exemplo.com.br'],
     ['luz_preco', 'R$ 0,95', '0.95'], ['luz_preco', '9,99', '9.99'], ['luz_preco', '', ''],
-    ['modelo_box', 'Outro texto', 'Outro texto'], ['modelo_box', ' ', antes.modelo_box],
+    ['modelo_box', 'Outro {{dono}} {{inquilino}} {{unidade}} {{inicio}} {{fim}} {{aluguel}}', 'Outro {{dono}} {{inquilino}} {{unidade}} {{inicio}} {{fim}} {{aluguel}}'], ['modelo_box', ' ', antes.modelo_box],
   ]) assert.equal((await salvar({ [campo]: v })).j[campo], certo, `${campo}: "${v}"`);
   await salvar(antes);
 
