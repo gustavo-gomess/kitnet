@@ -2,7 +2,7 @@
 
 App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular, pelo navegador, e pode ser instalado como aplicativo (PWA).
 
-**Situação:** funciona no computador local. Ainda não foi publicado. O Asaas e o Gov.br foram testados só com simulação.
+**Situação:** funciona no computador local. Ainda não foi publicado. O Asaas, o Gov.br e o envio automático pelo WhatsApp foram testados só com simulação.
 
 ## O que faz
 
@@ -19,6 +19,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Tela inicial com o que resolver hoje: pedidos, pagamentos e problemas
 - Cadastra unidades, aprova pedidos e gera o contrato em PDF
 - Lembra o inquilino pelo WhatsApp 5 dias antes do vencimento, com a mensagem pronta
+- Confere o valor recebido com o cobrado. Se veio a menos, o app pode cobrar só a diferença
 - Anota o medidor de luz uma vez por mês, e o app cobra só o que passou da cota
 - Faz a conta da saída: multa proporcional, dias usados, consertos e saldo do caução
 - Baixa o relatório do mês para a contadora em PDF ou planilha
@@ -46,7 +47,7 @@ O banco local é um Postgres embutido, gravado em `dados/`. Não precisa instala
 
 ```
 web/       telas (React). publico, inquilino e gestor ficam em web/src
-server/    app.js (rotas), calculos.js (contas), contrato.js (PDFs), pix.js, asaas.js, schema.sql
+server/    app.js (rotas), calculos.js (contas), contrato.js (PDFs), pix.js, asaas.js, whatsapp.js, schema.sql
 testes/    npm test, e o "celular" usado pelo agente de teste
 .claude/agents/   os dois agentes
 ```
@@ -82,6 +83,25 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 **Sem Asaas (padrão):** o Pix sai da chave do dono, sem taxa de provedor. O app não sabe quando o dinheiro caiu: o inquilino avisa e o gestor confirma.
 
 **Com Asaas:** preencha as três linhas `ASAAS_` do `.env`. O app passa a gerar boleto com Pix, a pedir ao Asaas o aviso de 5 dias e a dar baixa sozinho. No Asaas, crie um webhook de cobranças para `https://SEU-APP.onrender.com/api/webhook/asaas` com o mesmo token. Teste primeiro na conta de teste deles (sandbox).
+
+## Avisos pelo WhatsApp
+
+**Sem configurar (padrão):** o gestor toca em um botão e a mensagem pronta abre no WhatsApp dele.
+
+**Automático:** usa a API oficial da Meta, com um chip só para isso. Entre 9h e 20h, o app manda um aviso até 5 dias antes de vencer e outro se atrasar. Cada um sai uma vez por conta. Também avisa quando o pedido é aprovado. O servidor precisa ficar ligado, então não use o plano grátis do Render.
+
+1. No painel da Meta, crie um app com WhatsApp, cadastre o número do chip e uma forma de pagamento.
+2. Crie três modelos em português (BR), categoria **utilidade**, com estes nomes e estas variáveis, nesta ordem:
+
+| Nome | Texto sugerido |
+| --- | --- |
+| `conta_vencendo` | Oi, {{1}}! Sua conta "{{2}}", de {{3}}, vence em {{4}}. Para pagar, abra o app do aluguel. |
+| `conta_atrasada` | Oi, {{1}}! A conta "{{2}}" está em {{3}} e venceu em {{4}}. Se já pagou, avise pelo app do aluguel. |
+| `pedido_aprovado` | Oi, {{1}}! Seu pedido para {{2}} foi aprovado. Abra o app do aluguel para assinar o contrato. |
+
+3. Preencha `WHATSAPP_TOKEN` (permanente) e `WHATSAPP_NUMERO_ID`.
+
+A API tem custo por mensagem entregue. Confira o preço atual no site da Meta. Bibliotecas não oficiais ficaram de fora porque o número pode ser bloqueado. O app não lê as respostas que chegarem nesse número.
 
 ## Publicar
 

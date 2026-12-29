@@ -8,13 +8,13 @@ const db = await abrirBanco();
 if (process.env.GESTOR_CELULAR) await garantirGestor(db, { celular: process.env.GESTOR_CELULAR, senha: process.env.GESTOR_SENHA });
 else if (!(await db.q("select 1 from usuarios where papel='gestor'")).length) console.warn('Ainda não há gestor. Preencha GESTOR_CELULAR e GESTOR_SENHA no .env, ou rode "npm run exemplo".');
 
-const { app, gerarCobrancas } = criarApp(db);
+const { app, gerarCobrancas, avisosDoDia } = criarApp(db);
 const porta = Number(process.env.PORT) || 3000;
 const servidor = app.listen(porta, () => {
   console.log(`App no ar: http://localhost:${porta}`);
   for (const i of Object.values(networkInterfaces()).flat()) if (i.family === 'IPv4' && !i.internal) console.log(`No celular, no mesmo Wi-Fi: http://${i.address}:${porta}`);
 });
-const rotina = () => gerarCobrancas().catch((e) => console.error(e));
+const rotina = () => gerarCobrancas().then(() => avisosDoDia()).catch((e) => console.error(e));
 rotina();
-setInterval(rotina, 6 * 3600_000).unref();
+setInterval(rotina, 3600_000).unref();
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => servidor.close(() => db.fechar().then(() => process.exit(0))) && servidor.closeAllConnections());

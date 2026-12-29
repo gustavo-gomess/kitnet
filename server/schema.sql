@@ -113,3 +113,11 @@ create table if not exists leituras (
   cobranca_id int references cobrancas(id),
   foto_id text references arquivos(id)
 );
+
+-- Recebeu menos do que cobrou: a diferença vira outra cobrança, ligada à primeira.
+alter table cobrancas add column if not exists origem_id int references cobrancas(id);
+-- Avisos automáticos pelo WhatsApp: cada um sai uma vez só.
+create table if not exists avisos (
+  chave text primary key,
+  enviado_em timestamptz not null default now()
+);

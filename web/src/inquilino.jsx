@@ -59,7 +59,7 @@ const kwh = (p) => `R$ ${p.toFixed(Math.round(p * 10000) % 100 ? 4 : 2).replace(
 const ContaLuz = ({ luz }) => <div className="porque"><p>Seu aluguel já inclui <b>{luz.cota} kWh</b> de luz por mês. kWh é o número do relógio de luz.</p>
   <p>Você usou {luz.usado}. Passou {luz.usado - luz.cota}.</p><p>{luz.usado - luz.cota} × {kwh(luz.preco)} = <b>{reais(Math.round((luz.usado - luz.cota) * luz.preco * 100))}</b></p>
   {luz.foto_id && <details><summary>Ver a foto do relógio</summary><img className="previa" src={`/api/arquivos/${luz.foto_id}`} alt="Foto do relógio de luz" /></details>}</div>;
-const NOME = { aluguel: 'o aluguel', luz: 'a luz', caucao: 'o caução', acerto: 'o acerto' };
+const NOME = { aluguel: 'o aluguel', luz: 'a luz', caucao: 'o caução', acerto: 'o que faltou' };
 
 const Conta = ({ c, l }) => c.informada_em ? <div className="cartao"><b>{c.descricao}: {reais(c.valor_hoje)}</b><p>Você já avisou que pagou. Não precisa pagar de novo. Falta só o dono confirmar.</p></div> : <div className={`conta ${c.faltam < 0 ? 'ruim' : c.faltam <= 5 ? 'perto' : ''}`}>
   <span><b>{c.descricao}</b></span><strong>{reais(c.valor_hoje)}</strong>

@@ -207,3 +207,42 @@ test('luz: leitura, cobrança, engano e saída', async () => {
   assert.equal((await gestor('POST', `/locacoes/${l.id}/leitura/desfazer`, {})).status, 400, 'paga não se desfaz');
   assert.equal((await gestor('GET', `/relatorio?mes=${hoje().slice(0, 7)}`)).j.luz, 5700);
 });
+
+test('recebeu diferente do cobrado, e avisos pelo WhatsApp uma vez só', async () => {
+  const [l] = (await gestor('GET', '/locacoes')).j.filter((x) => x.unidade === 'K9');
+  const ver = async () => (await gestor('GET', `/locacoes/${l.id}`)).j.cobrancas;
+  const caucao = (await ver()).find((c) => c.tipo === 'caucao');
+  await gestor('POST', `/cobrancas/${caucao.id}/receber`, { valor_centavos: 50000, cobrar_falta: true });
+  let filha = (await ver()).find((c) => c.origem_id === caucao.id);
+  assert.deepEqual([filha.tipo, filha.valor_centavos], ['caucao', 30000], 'a falta do caução continua caução');
+  await gestor('POST', `/cobrancas/${caucao.id}/desfazer`, {});
+  assert.ok(!(await ver()).some((c) => c.origem_id === caucao.id), 'desfazer apaga a diferença');
+  await gestor('POST', `/cobrancas/${caucao.id}/receber`, { valor_centavos: 50000, cobrar_falta: true });
+  filha = (await ver()).find((c) => c.origem_id === caucao.id);
+  assert.equal((await gestor('GET', `/locacoes/${l.id}/saida`)).j.creditos.find((x) => x.texto.startsWith('Caução')).valor, 50000, 'só devolve o que entrou');
+  const aluguel = (await ver()).find((c) => c.tipo === 'aluguel' && c.situacao === 'aberta');
+  await gestor('POST', `/cobrancas/${aluguel.id}/receber`, { valor_centavos: aluguel.valor_hoje - 1000, cobrar_falta: true });
+  assert.ok((await gestor('GET', `/locacoes/${l.id}/saida`)).j.debitos.some((d) => d.valor === 1000), 'a falta entra no acerto');
+
+  const enviados = [];
+  let recusar = true;
+  const meta = http.createServer((req, res) => { let b = ''; req.on('data', (x) => { b += x; }).on('end', () => { if (recusar) { res.statusCode = 400; return res.end('{}'); } enviados.push({ url: req.url, aut: req.headers.authorization, ...JSON.parse(b) }); res.end('{}'); }); }).listen(0);
+  Object.assign(process.env, { WHATSAPP_TOKEN: 't', WHATSAPP_NUMERO_ID: '99', WHATSAPP_URL: `http://localhost:${meta.address().port}` });
+  try {
+    const { avisosDoDia } = criarApp(db);
+    await avisosDoDia(22);
+    await avisosDoDia(10); // a Meta recusou: nada marcado
+    assert.equal((await ver()).find((c) => c.id === filha.id).avisada_em, null);
+    recusar = false;
+    await avisosDoDia(10);
+    const n = enviados.length;
+    await avisosDoDia(11);
+    assert.equal(enviados.length, n, 'não repete');
+    const m = enviados.find((x) => x.template.components[0].parameters[1].text === 'Falta de: Caução');
+    assert.deepEqual([m.to, m.template.name, m.aut, m.template.components[0].parameters[2].text], ['5511911111111', 'conta_vencendo', 'Bearer t', 'R$ 300,00']);
+    assert.ok((await ver()).find((c) => c.id === filha.id).avisada_em);
+  } finally {
+    for (const k of ['WHATSAPP_TOKEN', 'WHATSAPP_NUMERO_ID', 'WHATSAPP_URL']) delete process.env[k];
+    meta.closeAllConnections(); meta.close();
+  }
+});

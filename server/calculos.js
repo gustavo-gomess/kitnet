@@ -67,10 +67,10 @@ export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos =
       creditos.push({ texto: `${c.descricao} pago e não usado`, valor: Math.round((c.valor_centavos * (total - usados)) / total) });
     }
   }
-  for (const c of cobrancas.filter((x) => x.tipo === 'luz' && x.situacao === 'aberta')) debitos.push({ texto: c.descricao, valor: c.valor_centavos });
+  for (const c of cobrancas.filter((x) => ['luz', 'acerto'].includes(x.tipo) && x.situacao === 'aberta')) debitos.push({ texto: c.descricao, valor: c.valor_centavos });
   if (danos > 0) debitos.push({ texto: 'Consertos no imóvel', valor: danos });
-  const caucao = cobrancas.find((c) => c.tipo === 'caucao' && c.situacao === 'paga');
-  if (caucao) creditos.push({ texto: 'Caução pago na entrada', valor: caucao.valor_centavos });
+  const caucao = cobrancas.filter((c) => c.tipo === 'caucao' && c.situacao === 'paga').reduce((t, c) => t + (c.valor_pago_centavos ?? c.valor_centavos), 0);
+  if (caucao) creditos.push({ texto: 'Caução pago na entrada', valor: caucao });
   if (caucao && rendimento > 0) creditos.push({ texto: 'Rendimento da poupança', valor: rendimento });
 
   const soma = (l) => l.reduce((t, x) => t + x.valor, 0);

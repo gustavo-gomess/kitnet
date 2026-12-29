@@ -52,7 +52,7 @@ export function Conta({ unidade, aoEntrar }) {
   const [f, setF] = useState({ nome: '', celular: '', senha: '' });
   const a = useAcao();
   return <Tela titulo="Faça seu cadastro" voltar={`#/unidade/${unidade}`}>
-    <p>É rápido. São só 3 informações.</p>
+    <p>É rápido. São só 3 informações. Os avisos do aluguel chegam no WhatsApp deste celular.</p>
     <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => {
       await api('/conta', { corpo: f });
       const { id } = await api('/locacoes', { corpo: { unidade_id: Number(unidade) } });

@@ -12,3 +12,5 @@ services:
       - { key: DATABASE_URL, sync: false }
       - { key: GESTOR_CELULAR, sync: false }
       - { key: GESTOR_SENHA, sync: false }
+      - { key: WHATSAPP_TOKEN, sync: false } # opcional, veja o README
+      - { key: WHATSAPP_NUMERO_ID, sync: false }

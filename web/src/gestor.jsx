@@ -11,9 +11,15 @@ function Receber({ c, feito }) {
   const [valor, setValor] = useState(semCentavos(c.valor_hoje));
   const [data, setData] = useState(hoje());
   const [forma, setForma] = useState('Pix');
-  return <Confirmar tipo={c.informada_em ? '' : 'claro'} botao="Recebi o pagamento" pergunta={`Você já viu o dinheiro na sua conta?`} sim="Sim, recebi"
-    acao={async () => { await api(`/cobrancas/${c.id}/receber`, { corpo: { valor_centavos: centavos(valor), data, forma } }); await feito(); }}>
+  const [cobrar, setCobrar] = useState(true);
+  const falta = valor.trim() ? c.valor_hoje - centavos(valor) : 0;
+  return <Confirmar tipo={c.informada_em ? '' : 'claro'} botao="Recebi o pagamento" pergunta="Confira no banco. O valor é este?" sim={falta > 0 ? `Sim, recebi ${reais(centavos(valor))}` : 'Sim, recebi'}
+    acao={async () => { await api(`/cobrancas/${c.id}/receber`, { corpo: { valor_centavos: centavos(valor), data, forma, cobrar_falta: falta > 0 && cobrar } }); await feito(); }}>
+    <p>Cobrado: <b>{reais(c.valor_hoje)}</b></p>
     <Valor rotulo="Valor recebido (R$)" value={valor} onChange={(e) => setValor(e.target.value)} />
+    {falta === 0 && <p className="bom">Igual ao que foi cobrado.</p>}
+    {falta < 0 && <p className="caixa atencao">Veio {reais(-falta)} a mais. Combine com a pessoa se devolve.</p>}
+    {falta > 0 && <div className="caixa atencao"><p>Faltam <b>{reais(falta)}</b>.</p><label className="marca"><input type="checkbox" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} /> Cobrar o que faltou, para daqui a 5 dias</label></div>}
     <Campo rotulo="Dia do pagamento" type="date" max={hoje()} value={data} onChange={(e) => setData(e.target.value)} />
     <label className="campo"><span>Como pagou</span><select value={forma} onChange={(e) => setForma(e.target.value)}><option>Pix</option><option>dinheiro</option><option>transferência</option><option>boleto</option></select></label>
   </Confirmar>;
@@ -35,7 +41,7 @@ export function Painel({ eu }) {
     {d.luz > 0 && <a className="cartao toque" href="#/luz"><b>Hora de ler a luz</b><p>{d.luz === 1 ? '1 medidor para anotar' : `${d.luz} medidores para anotar`}. Toque para começar.</p></a>}
     {cobrar.length > 0 && <><h2>Pagamentos</h2>{cobrar.map((c) => <div key={c.id} className="cartao"><b>{c.nome}</b><p>{c.unidade}: {c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p>
       {c.informada_em ? <p className="caixa atencao">A pessoa disse que pagou. Confira no seu banco.</p>
-        : <a className="botao zap" target="_blank" rel="noreferrer" href={zap(c.celular, recado(c))} onClick={() => api(`/cobrancas/${c.id}/avisada`, { corpo: {} }).then(recarregar, () => {})}>{c.avisada_em ? `Avisar de novo (avisado em ${new Date(c.avisada_em).toLocaleDateString('pt-BR')})` : 'Avisar pelo WhatsApp'}</a>}
+        : <a className="botao zap" target="_blank" rel="noreferrer" href={zap(c.celular, recado(c))} onClick={() => api(`/cobrancas/${c.id}/avisada`, { corpo: {} }).then(recarregar, () => {})}>{d.zap && !c.avisada_em ? 'Avisar agora (o app também avisa sozinho)' : c.avisada_em ? `Avisar de novo (avisado em ${new Date(c.avisada_em).toLocaleDateString('pt-BR')})` : 'Avisar pelo WhatsApp'}</a>}
       <Receber c={c} feito={recarregar} /></div>)}</>}
     {chamados.length > 0 && <><h2>Problemas avisados</h2>{chamados.map((r) => <Chamado key={r.id} r={r} feito={recarregar} />)}</>}
   </Tela>;

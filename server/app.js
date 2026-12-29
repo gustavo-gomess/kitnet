@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as calc from './calculos.js';
 import { codigoPix } from './pix.js';
 import * as asaas from './asaas.js';
+import { enviarZap, zapLigado } from './whatsapp.js';
 import { MODELOS, preencher, contratoPDF, relatorioPDF } from './contrato.js';
 
 const scryptP = promisify(scrypt);
@@ -262,6 +263,7 @@ export function criarApp(db) {
         [l.id, termos.inicio, termos.meses, termos.valor_centavos, termos.caucao_centavos, termos.multa_centavos, id, contrato, l.cota]);
       if (l.contrato_id) await fn('delete from arquivos where id=$1', [l.contrato_id]);
     });
+    if (zapLigado()) await avisar(`aprovado-${l.id}`, l.celular, 'pedido_aprovado', [l.inquilino.split(' ')[0], l.unidade]);
     res.json({ ok: true });
   });
 
@@ -362,6 +364,27 @@ export function criarApp(db) {
     }
   }
 
+  // Manda cada aviso uma vez. Marca antes de enviar: se a resposta se perder, é melhor faltar um aviso do que repetir.
+  async function avisar(chave, celular, modelo, valores) {
+    const [novo] = await q('insert into avisos (chave) values ($1) on conflict do nothing returning chave', [chave]);
+    if (!novo) return false;
+    try { await enviarZap(celular, modelo, valores); return true; } catch (e) {
+      console.error(e.message);
+      if (e.recusado) await q('delete from avisos where chave=$1', [chave]); // não saiu: tenta na próxima rodada
+      return false;
+    }
+  }
+  async function avisosDoDia(hora = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'America/Sao_Paulo' }))) {
+    if (!zapLigado() || hora < 9 || hora >= 20) return;
+    const lista = await q(`select c.*, p.nome, p.celular from cobrancas c join locacoes l on l.id=c.locacao_id join usuarios p on p.id=l.inquilino_id
+      where c.situacao='aberta' and c.informada_em is null and c.vencimento between $1 and $2 order by c.vencimento`, [calc.somaDias(calc.hoje(), -7), calc.somaDias(calc.hoje(), 5)]);
+    for (const c of lista) {
+      const atrasada = c.vencimento < calc.hoje();
+      const valores = [c.nome.split(' ')[0], c.descricao, calc.reais(calc.valorHoje(c)), calc.dataBR(c.vencimento)];
+      if (await avisar(`${atrasada ? 'atrasada' : 'vence'}-${c.id}`, c.celular, atrasada ? 'conta_atrasada' : 'conta_vencendo', valores)) await q('update cobrancas set avisada_em=now() where id=$1', [c.id]);
+    }
+  }
+
   async function cobranca(req) {
     const [c] = await q('select c.*, l.inquilino_id from cobrancas c join locacoes l on l.id=c.locacao_id where c.id=$1', [Number(req.params.id) || 0]);
     exige(c && (req.eu.papel === 'gestor' || c.inquilino_id === req.eu.id), 'Cobrança não encontrada.', 404);
@@ -400,8 +423,19 @@ export function criarApp(db) {
     const data = req.body.data || calc.hoje();
     exige(calc.dataValida(data) && data <= calc.hoje(), 'Confira a data do pagamento.');
     const valor = centavos(req.body.valor_centavos ?? calc.valorHoje(c, data), 'valor recebido', 1);
-    const r = await q("update cobrancas set situacao='paga', paga_em=$2, valor_pago_centavos=$3, forma=$4 where id=$1 and situacao='aberta' returning id", [c.id, data, valor, texto(req.body.forma, 20) || 'Pix']);
-    exige(r.length, 'Essa conta já foi resolvida.', 409);
+    const falta = calc.valorHoje(c, data) - valor;
+    await tx(async (fn) => {
+      const r = await fn("update cobrancas set situacao='paga', paga_em=$2, valor_pago_centavos=$3, forma=$4 where id=$1 and situacao='aberta' returning id", [c.id, data, valor, texto(req.body.forma, 20) || 'Pix']);
+      exige(r.length, 'Essa conta já foi resolvida.', 409);
+      if (falta > 0 && req.body.cobrar_falta === true) {
+        // caução continua sendo caução; o resto vira acerto. Um vencimento por dia, então procura o próximo livre.
+        const tipo = c.tipo === 'caucao' ? 'caucao' : 'acerto';
+        const usados = new Set((await fn('select vencimento from cobrancas where locacao_id=$1 and tipo=$2', [c.locacao_id, tipo])).map((x) => x.vencimento));
+        let vence = calc.somaDias(calc.hoje(), 5);
+        while (usados.has(vence)) vence = calc.somaDias(vence, 1);
+        await fn('insert into cobrancas (locacao_id,tipo,descricao,vencimento,valor_centavos,origem_id) values ($1,$2,$3,$4,$5,$6)', [c.locacao_id, tipo, `Falta de: ${c.descricao}`, vence, falta, c.id]);
+      }
+    });
     if (c.asaas_id && asaas.asaasLigado()) await asaas.apagarCobranca(c.asaas_id).catch((e) => console.error(e.message));
     res.json({ ok: true });
   });
@@ -411,6 +445,12 @@ export function criarApp(db) {
     exige(!c.asaas_id && c.forma !== 'descontado do caução', 'Esse pagamento não pode ser desfeito aqui.');
     const [l] = await q('select situacao from locacoes where id=$1', [c.locacao_id]);
     exige(l.situacao === 'ativa' || c.tipo === 'acerto', 'A locação já foi encerrada.');
+    const [falta] = await q('select id, situacao, asaas_id from cobrancas where origem_id=$1', [c.id]);
+    exige(falta?.situacao !== 'paga', 'A diferença dessa conta também já foi paga. Desfaça ela primeiro.');
+    if (falta) {
+      await q('delete from cobrancas where id=$1', [falta.id]);
+      if (falta.asaas_id && asaas.asaasLigado()) await asaas.apagarCobranca(falta.asaas_id).catch((e) => console.error(e.message));
+    }
     await q("update cobrancas set situacao='aberta', paga_em=null, valor_pago_centavos=null, forma=null, informada_em=null where id=$1 and situacao='paga'", [c.id]);
     res.json({ ok: true });
   });
@@ -529,7 +569,7 @@ export function criarApp(db) {
       where c.situacao='aberta' order by c.vencimento`)).map(verCobranca);
     const [{ recebido }] = await q("select coalesce(sum(valor_pago_centavos),0)::int as recebido from cobrancas where situacao='paga' and tipo<>'caucao' and to_char(paga_em,'YYYY-MM')=$1", [dia.slice(0, 7)]);
     res.json({
-      recebido, automatico: asaas.asaasLigado(), cobrancas: abertas,
+      recebido, automatico: asaas.asaasLigado(), zap: zapLigado(), cobrancas: abertas,
       atrasado: abertas.filter((c) => c.faltam < 0).reduce((t, c) => t + c.valor_hoje, 0),
       pedidos: await q(`${SQL_LOCACAO} where l.situacao in ('analise','assinar','conferir') order by l.id`),
       luz: (await locacoesComLuz()).filter((x) => x.ler).length,
@@ -593,7 +633,7 @@ export function criarApp(db) {
     if (status >= 500) console.error(e);
     res.status(status).json({ erro: status >= 500 ? 'Algo deu errado aqui. Tente de novo em um minuto.' : e.message, campo: e.campo });
   });
-  return { app, gerarCobrancas };
+  return { app, gerarCobrancas, avisosDoDia };
 }
 
 export async function garantirGestor(db, { celular, senha, nome = 'Gestor' }) {
