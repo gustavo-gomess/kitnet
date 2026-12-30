@@ -61,7 +61,7 @@ export function criarApp(db) {
   const cookie = (req) => /(?:^|; )sessao=([a-f0-9]{64})/.exec(req.headers.cookie ?? '')?.[1];
   app.use('/api', async (req, _res, next) => {
     const t = cookie(req);
-    if (t) [req.eu] = await q('select u.id, u.papel, u.nome, u.celular, u.cpf from sessoes s join usuarios u on u.id = s.usuario_id where s.token_hash = $1 and s.expira_em > now()', [sha(t)]);
+    if (t) [req.eu] = await q('select u.id, u.papel, u.nome, u.celular, u.cpf, u.guia from sessoes s join usuarios u on u.id = s.usuario_id where s.token_hash = $1 and s.expira_em > now()', [sha(t)]);
     next();
   });
   const logado = (req, _res, next) => { exige(req.eu, 'Entre com seu celular e senha.', 401); next(); };
@@ -91,6 +91,14 @@ export function criarApp(db) {
   app.get('/api/eu', async (req, res) => {
     const a = await lerAjustes();
     res.json({ eu: req.eu ?? null, dono: { nome: a.nome, whatsapp: a.whatsapp } });
+  });
+
+  // Guia de primeiro acesso. Depois de terminado, abrir de novo não faz ele voltar a aparecer sozinho.
+  app.put('/api/guia', cuida, async (req, res) => {
+    const passo = String(req.body.passo ?? '');
+    exige(/^([1-9]|fim)$/.test(passo), 'Passo desconhecido.');
+    await q("update usuarios set guia=$2 where id=$1 and guia is distinct from 'fim'", [req.eu.id, passo]);
+    res.json({ ok: true });
   });
 
   app.post('/api/conta', limite(30, 60), async (req, res) => {
@@ -880,6 +888,8 @@ export function criarApp(db) {
       novos.push([k, v]);
     }
     await tx(async (fn) => { for (const par of novos) await fn('insert into ajustes values ($1,$2) on conflict (chave) do update set valor=excluded.valor', par); });
+    // O gestor nasce com o nome "Gestor". Quando escreve o nome dele, o app passa a chamar por ele.
+    if (req.body.nome) await q("update usuarios set nome=$1 where papel='gestor' and nome='Gestor'", [texto(req.body.nome, 100)]);
     res.json(await lerAjustes());
   });
 

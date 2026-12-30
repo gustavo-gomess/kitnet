@@ -15,6 +15,7 @@ export function Inicio({ sair }) {
     <a className="botao claro" href="#/unidades">Kitnets e boxes</a>
     <a className="botao claro" href="#/dados">Dados do dono e Pix</a>
     <a className="botao claro" href="#/modelos">Texto dos contratos</a>
+    <a className="botao claro" href="#/guia">Aprender a usar</a>
     <Confirmar tipo="link" botao="Sair do app" pergunta="Quer sair do app?" sim="Sim, sair" acao={sair}><p>Para voltar, você vai precisar do celular e da senha.</p></Confirmar>
   </Tela>;
 }

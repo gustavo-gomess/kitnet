@@ -6,7 +6,8 @@ import * as P from './publico.jsx';
 import * as I from './inquilino.jsx';
 import * as G from './gestor.jsx';
 import * as A from './admin.jsx';
-import { Gestao } from './gestao.jsx';
+import { Etapas, Gestao } from './gestao.jsx';
+import { FaixaDoGuia, Guia } from './guia.jsx';
 import './estilo.css';
 
 const ler = () => location.hash.replace(/^#\/?/, '').split('/');
@@ -28,15 +29,19 @@ function App() {
   const [tela, a, b, c] = rota;
   const sair = async () => { await api('/sair', { corpo: {} }).catch(() => {}); await buscar(); setCaiu(false); trocarPor('#/ver'); };
 
+  // Primeiro acesso de quem cuida: o guia abre no lugar do início.
+  const guia = (['gestor', 'admin'].includes(eu?.papel)) && (tela === 'guia' || (!eu.guia && !tela)) && <Guia key={a ?? 1} eu={eu} n={Number(a) || 1} mudou={buscar} />;
+  if (guia) return guia;
+  const faixa = eu?.guia && eu.guia !== 'fim' && ['', 'dados', 'unidades', 'editar'].includes(tela) && <FaixaDoGuia eu={eu} />;
   if (eu?.papel === 'gestor') {
-    const telas = { unidades: <G.Unidades />, editar: <G.EditarUnidade key={a} id={a} nova={b === 'salva'} />, locacoes: <G.Locacoes />, locacao: <G.Locacao key={a} id={a} />, mais: <G.Mais sair={sair} />, chamados: <G.Chamados />, relatorio: <G.Relatorio key={a} inicial={a} />, gestao: <Gestao />, luz: <G.Luz />, dados: <G.Dados key="d" />, modelos: <G.Dados key="m" modelos />, senha: <G.TrocarSenha />, avisos: <G.Avisos />, lerrenovacao: <I.LerContrato id={a} pai={`#/locacao/${a}`} renovar />, arquivo: <G.Arquivo key={a} id={a} tipo={b} />, lercontrato: <I.LerContrato id={a} pai={`#/locacao/${a}`} /> };
-    const aba = { unidades: 1, editar: 1, locacoes: 2, locacao: 2, gestao: 3, relatorio: 3, mais: 4, chamados: 4, luz: 4, dados: 4, modelos: 4, senha: 4, avisos: 4, lercontrato: 2, lerrenovacao: 2, arquivo: b === 'problema' ? 0 : 2 }[tela] ?? 0;
-    return <div className="com-abas">{telas[tela] ?? <G.Painel eu={eu} />}
+    const telas = { unidades: <G.Unidades />, editar: <G.EditarUnidade key={a} id={a} nova={b === 'salva'} />, locacoes: <G.Locacoes />, locacao: <G.Locacao key={a} id={a} />, mais: <G.Mais sair={sair} />, chamados: <G.Chamados />, relatorio: <G.Relatorio key={a} inicial={a} />, gestao: <Gestao />, etapas: <Etapas />, luz: <G.Luz />, dados: <G.Dados key="d" />, modelos: <G.Dados key="m" modelos />, senha: <G.TrocarSenha />, avisos: <G.Avisos />, lerrenovacao: <I.LerContrato id={a} pai={`#/locacao/${a}`} renovar />, arquivo: <G.Arquivo key={a} id={a} tipo={b} />, lercontrato: <I.LerContrato id={a} pai={`#/locacao/${a}`} /> };
+    const aba = { unidades: 1, editar: 1, locacoes: 2, locacao: 2, gestao: 3, etapas: 3, relatorio: 3, mais: 4, chamados: 4, luz: 4, dados: 4, modelos: 4, senha: 4, avisos: 4, lercontrato: 2, lerrenovacao: 2, arquivo: b === 'problema' ? 0 : 2 }[tela] ?? 0;
+    return <div className="com-abas">{faixa}{telas[tela] ?? <G.Painel eu={eu} />}
       <nav>{[['#/', 'Início'], ['#/unidades', 'Unidades'], ['#/locacoes', 'Aluguéis'], ['#/gestao', 'Gestão'], ['#/mais', 'Mais']].map(([h, t], i) => <a key={h} href={h} aria-current={i === aba ? 'page' : undefined}>{t}</a>)}</nav></div>;
   }
   if (eu?.papel === 'admin') {
     const telas = { gestao: <Gestao admin />, tabela: <A.Tabela key={a} tabela={a} />, registro: <A.Registro key={`${a}-${b}`} tabela={a} id={b} />, locacao: <A.Registro key={a} tabela="locacoes" id={a} />, unidades: <G.Unidades voltar="#/" />, editar: <G.EditarUnidade key={a} id={a} nova={b === 'salva'} />, dados: <G.Dados key="d" titulo="Dados do dono e Pix" />, modelos: <G.Dados key="m" modelos /> };
-    return telas[tela] ?? <A.Inicio sair={sair} />;
+    return <>{faixa}{telas[tela] ?? <A.Inicio sair={sair} />}</>;
   }
   const abertas = { ver: a ? <P.Lista key={a} tipo={a} eu={eu} /> : <P.Escolher eu={eu} />, unidade: <P.Unidade key={a} id={a} eu={eu} />, conta: <P.Conta unidade={a} aoEntrar={buscar} />, entrar: <P.Entrar unidade={a} dono={dono} aoEntrar={buscar} />, seusdados: <P.SeusDados dono={dono} /> };
   if (!eu) return abertas[tela] ?? (caiu ? <P.Entrar dono={dono} aoEntrar={buscar} caiu /> : <P.Escolher />);

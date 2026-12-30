@@ -81,7 +81,8 @@ export function Gestao({ admin }) {
   return <Tela titulo="Gestão" voltar={admin && '#/'}>
     <Opcoes nome="O que mostrar" opcoes={[['', 'Tudo'], ['kitnet', 'Kitnets'], ['box', 'Boxes']]} valor={tipo} mudar={setTipo} />
     <Numeros key={tipo} tipo={tipo} parte={parte} setParte={setParte} admin={admin} />
-    {!admin && <><h2>Guardar ou mandar</h2><a className="botao claro" href="#/relatorio">Relatório da contadora</a></>}
+    {!admin && <><h2>Guardar ou mandar</h2><a className="botao claro" href="#/relatorio">Relatório da contadora</a>
+      <h2>Sobre o app</h2><a className="botao claro" href="#/etapas">O que já funciona e o que pode vir depois</a></>}
   </Tela>;
 }
 function Numeros({ tipo, parte, setParte, admin }) {
@@ -98,4 +99,32 @@ function Numeros({ tipo, parte, setParte, admin }) {
     {parte === 'dinheiro' ? <Dinheiro d={d} admin={admin} /> : parte === 'ocupacao' ? <Ocupacao d={d} /> : <Proximos d={d} />}
     {!tipo && <a className="botao claro" href="/api/evolucao?formato=pdf" download>Baixar este acompanhamento em PDF</a>}
   </>;
+}
+
+const FUNCIONA = [
+  ['Aluguel pelo celular', 'A pessoa escolhe a kitnet ou o box, manda os documentos e assina o contrato.'],
+  ['Pagamentos', 'Pix com o valor certo, multa e juros por atraso, e você confirma o que recebeu.'],
+  ['Luz', 'Você anota o medidor, e o app cobra só o que passar da cota.'],
+  ['Problemas', 'A pessoa avisa com foto, e você responde.'],
+  ['Renovação e saída', 'Contrato novo, multa proporcional e a conta do caução.'],
+  ['Gestão', 'Gráficos, quem está atrasado, contratos no fim e o relatório da contadora.'],
+];
+// Sem preço aqui: o valor de cada item é combinado fora do app.
+const DEPOIS = [
+  ['Pagamento confirmado sozinho', 'O app gera boleto e Pix, e dá baixa quando o dinheiro cai.', 'Precisa de uma conta no Asaas, que cobra por pagamento. O app já está preparado.', 'automatico'],
+  ['Avisos sozinhos no WhatsApp', 'Conta vencendo, atraso, contrato e o seu resumo do dia, sem você tocar em nada.', 'Precisa de um chip só para isso e de uma conta na Meta, que cobra por mensagem. O app já está preparado.', 'zap'],
+  ['Gastos e lucro', 'Anotar consertos, água, internet e impostos, e ver quanto sobra de cada unidade.', 'Precisa ser desenvolvido.'],
+  ['Assinatura dentro do app', 'A pessoa assina sem sair do app e sem baixar arquivo.', 'Precisa ser desenvolvido e usa um serviço pago de assinatura.'],
+  ['Reajuste do aluguel', 'O app lembra a data e sugere o valor novo pelo índice do contrato.', 'Precisa ser desenvolvido. Antes, o advogado define a regra.'],
+  ['Mais pessoas cuidando', 'Um acesso para o zelador e outro para a contadora, cada um vendo só a sua parte.', 'Precisa ser desenvolvido.'],
+];
+export function Etapas() {
+  const [d] = useDados('/painel');
+  return <Tela titulo="O que já funciona e o que pode vir depois" voltar="#/gestao">
+    <h2>Já funciona: primeira etapa</h2>
+    <ul className="lista">{FUNCIONA.map(([t, x]) => <li key={t}><span><b>{t}</b><small>{x}</small></span></li>)}</ul>
+    <h2>Pode vir depois: próxima etapa</h2><p>Estes itens não fazem parte da primeira etapa. Cada um é combinado e tem um valor à parte.</p>
+    {DEPOIS.map(([t, x, falta, chave]) => <div key={t} className="cartao"><p><b>{t}</b></p><p>{x}</p>{d?.[chave] ? <p className="bom">Já está ligado.</p> : <p className="miudo">{falta}</p>}</div>)}
+    <p>Gostou de algum? Fale com quem cuida do seu app.</p>
+  </Tela>;
 }
