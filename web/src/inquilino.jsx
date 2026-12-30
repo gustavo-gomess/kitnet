@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, cpfBR, maisNovaPrimeiro, dataBR, hoje, prepararArquivo, reais, zap } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Recibo, Renovacoes, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
+import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
 
 const DOC = {
   frente: ['Foto da frente do RG ou CNH', 'Coloque o documento na mesa, em um lugar claro. É o lado da sua foto.'],
@@ -326,6 +326,6 @@ export function Reclamar({ id, passo }) {
     })}>Enviar</Botao><Erro>{a.erro}</Erro></Tela>;
   return <Tela titulo="Qual é o problema?" voltar="#/">
     {PROBLEMAS.map((p, i) => <Botao key={p} tipo="claro" onClick={() => avancar(`#/reclamar/${id}/${i}`)}>{p}</Botao>)}
-    {l.reclamacoes.length > 0 && <><h2>Avisos que você já enviou</h2>{l.reclamacoes.map((r) => <div key={r.id} className="cartao"><small className={`selo ${r.situacao}`}>{SIT[r.situacao]}</small><p><b>{r.assunto}</b></p><p>{r.descricao}</p>{r.foto_id && <img className="previa" src={`/api/arquivos/${r.foto_id}`} alt="Foto que você mandou" />}{r.resposta && <p className="caixa"><b>Resposta:</b> {r.resposta}</p>}</div>)}</>}
+    {l.reclamacoes.length > 0 && <><h2>Avisos que você já enviou</h2>{l.reclamacoes.map((r) => <div key={r.id} className="cartao"><small className={`selo ${r.situacao}`}>{SIT[r.situacao]}</small><p><b>{r.assunto}</b></p><p>{r.descricao}</p>{r.foto_id && <img className="previa" src={`/api/arquivos/${r.foto_id}`} alt="Foto que você mandou" />}<Respostas r={r} /></div>)}</>}
   </Tela>;
 }

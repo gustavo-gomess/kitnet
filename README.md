@@ -13,7 +13,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Paga com Pix copia e cola ou QR Code, vê o que já pagou e baixa o recibo em PDF
 - Se quiser, manda o comprovante depois de avisar que pagou, ou quando o dono não achou o dinheiro
 - Vê por que a luz veio a mais: quanto usou, quanto está incluído e a conta
-- Avisa um problema com foto e acompanha a resposta
+- Avisa um problema com foto e acompanha todas as respostas, com o dia de cada uma
 - Vê quanto pagaria se saísse antes do prazo
 - Troca a própria senha, no fim da tela de início
 

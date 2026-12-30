@@ -160,6 +160,9 @@ export const LinhasDaSaida = ({ creditos, debitos }) => <ul className="lista">{c
 // Os termos de renovação já assinados, para baixar.
 export const Renovacoes = ({ l }) => l.renovacoes.map((r) => r.assinado_id && <a key={r.id} className="botao claro" href={`/api/arquivos/${r.assinado_id}?baixar=1`} download>Baixar a renovação de {dataBR(r.inicio)}</a>);
 
+// Tudo o que o dono respondeu sobre um problema, da primeira para a última. As mais antigas não têm dia guardado.
+export const Respostas = ({ r, nome = 'Resposta' }) => r.respostas.map((x) => <p key={x.id} className="caixa"><b>{nome}{x.criado_em && ` em ${new Date(x.criado_em).toLocaleDateString('pt-BR')}`}:</b> {x.texto}</p>);
+
 export const Recibo = ({ c }) => <a className="botao link" href={`/api/cobrancas/${c.id}/recibo`} download aria-label={`Recibo: ${c.descricao}`}>Recibo</a>;
 
 export const Foto = ({ id, tipo }) => id ? <img className="foto" src={`/api/arquivos/${id}`} alt="" />

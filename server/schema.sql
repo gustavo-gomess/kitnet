@@ -165,3 +165,13 @@ alter table usuarios add column if not exists guia text;
 alter table unidades add column if not exists endereco text not null default '';
 -- Comprovante que a pessoa manda, se quiser, depois de avisar que pagou.
 alter table cobrancas add column if not exists comprovante_id text references arquivos(id) on delete set null;
+-- Todas as respostas de um problema. reclamacoes.resposta continua sendo a última.
+create table if not exists respostas (
+  id serial primary key,
+  reclamacao_id int not null references reclamacoes(id) on delete cascade,
+  texto text not null,
+  criado_em timestamptz default now()
+);
+-- As que já existiam entram uma vez só, sem data, porque o app não guardava o dia.
+insert into respostas (reclamacao_id, texto, criado_em) select r.id, r.resposta, null from reclamacoes r
+  where r.resposta <> '' and not exists (select 1 from respostas x where x.reclamacao_id = r.id);

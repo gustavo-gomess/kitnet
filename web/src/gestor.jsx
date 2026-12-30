@@ -2,7 +2,7 @@ import { dias, mesesDeAluguel, somaDias, somaMeses } from '../../server/calculos
 import { useEffect, useState } from 'react';
 import { valorHoje } from '../../server/calculos.js';
 import { api, centavos, maisNovaPrimeiro, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Recibo, Renovacoes, Tela, esquecer, trocarPor, useAcao, useDados, usePergunta, useRascunho, voltarPara } from './ui.jsx';
+import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, esquecer, trocarPor, useAcao, useDados, usePergunta, useRascunho, voltarPara } from './ui.jsx';
 import { CampoSenha } from './publico.jsx';
 
 const Valor = (p) => <Campo inputMode="decimal" {...p} />;
@@ -65,18 +65,19 @@ export function Painel({ eu }) {
 }
 
 function Chamado({ r, feito }) {
-  const [resposta, setResposta] = useRascunho(`resposta-${r.id}`, r.resposta ?? '');
+  const [resposta, setResposta] = useRascunho(`resposta-${r.id}`, '');
+  const [enviada, setEnviada] = useState(false);
   const a = useAcao();
-  const salvar = async (situacao) => { await api(`/reclamacoes/${r.id}`, { metodo: 'PUT', corpo: { situacao, resposta } }); esquecer(`resposta-${r.id}`); await feito(); };
-  const enviada = r.resposta && resposta.trim() === r.resposta;
+  const salvar = async (situacao) => { await api(`/reclamacoes/${r.id}`, { metodo: 'PUT', corpo: { situacao, resposta } }); setEnviada(Boolean(resposta.trim())); setResposta(''); esquecer(`resposta-${r.id}`); await feito(); };
   return <div className="cartao"><small className={`selo ${r.situacao}`}>{{ aberta: 'Novo', andamento: 'Resolvendo', resolvida: 'Resolvido' }[r.situacao]}</small>
     <p><b>{r.assunto}</b></p><p>{r.descricao}</p><p className="miudo">{r.nome}, {r.unidade}</p>
     {r.foto_id && <a href={`#/arquivo/${r.foto_id}/problema`}><img className="previa" src={`/api/arquivos/${r.foto_id}`} alt="Foto do problema" /></a>}
-    {r.situacao !== 'resolvida' ? <><Campo rotulo="Resposta para a pessoa" linhas={2} placeholder="Exemplo: vou aí amanhã de manhã" maxLength={1000} value={resposta} erro={a.erroDe('resposta')} onChange={(e) => setResposta(e.target.value)} />
+    <Respostas r={r} nome="Você respondeu" />
+    {r.situacao !== 'resolvida' ? <><Campo rotulo={r.respostas.length ? 'Outra resposta para a pessoa' : 'Resposta para a pessoa'} linhas={2} placeholder="Exemplo: vou aí amanhã de manhã" maxLength={1000} value={resposta} erro={a.erroDe('resposta')} onChange={(e) => { setEnviada(false); setResposta(e.target.value); }} />
       {enviada && <p className="bom" role="status">Resposta enviada.</p>}
       <Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(() => salvar('andamento'))}>Responder</Botao>
-      <Confirmar tipo="" botao="Já resolvi" pergunta="O problema foi resolvido?" sim="Sim, já resolvi" acao={() => salvar('resolvida')}>{resposta.trim() && !enviada && <p>A resposta que você escreveu vai junto.</p>}</Confirmar></>
-      : <>{r.resposta && <p className="caixa">{r.resposta}</p>}<Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(() => salvar(r.resposta ? 'andamento' : 'aberta'))}>Abrir de novo</Botao></>}
+      <Confirmar tipo="" botao="Já resolvi" pergunta="O problema foi resolvido?" sim="Sim, já resolvi" acao={() => salvar('resolvida')}>{resposta.trim() && <p>A resposta que você escreveu vai junto.</p>}</Confirmar></>
+      : <Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(() => salvar(r.resposta ? 'andamento' : 'aberta'))}>Abrir de novo</Botao>}
     <Erro>{a.erroGeral}</Erro>
   </div>;
 }

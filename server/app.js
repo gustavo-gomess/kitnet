@@ -231,12 +231,16 @@ export function criarApp(db) {
   }
   // Contratos guardados agora. Trava a locação, para dois envios juntos não deixarem arquivo esquecido.
   const contratosDe = async (fn, id) => (await fn('select contrato_id, assinado_id, final_id from locacoes where id=$1 for update', [id]))[0];
+  const comRespostas = async (lista) => {
+    const todas = await q('select * from respostas where reclamacao_id = any($1) order by id', [lista.map((r) => r.id)]);
+    return lista.map((r) => ({ ...r, respostas: todas.filter((x) => x.reclamacao_id === r.id) }));
+  };
   async function detalhes(l) {
     await gerarCobrancas();
     const [cobrancas, documentos, reclamacoes, leituras, [assinado]] = [
       await q('select * from cobrancas where locacao_id = $1 order by vencimento, tipo desc, id', [l.id]),
       await q('select tipo, arquivo_id from documentos where locacao_id = $1', [l.id]),
-      await q('select * from reclamacoes where locacao_id = $1 order by id desc', [l.id]),
+      await comRespostas(await q('select * from reclamacoes where locacao_id = $1 order by id desc', [l.id])),
       await q('select *, preco::float8 as preco from leituras where locacao_id = $1 order by id desc', [l.id]),
       l.assinado_id ? await q('select mime from arquivos where id = $1', [l.assinado_id]) : [],
     ];
@@ -858,11 +862,17 @@ export function criarApp(db) {
   app.put('/api/reclamacoes/:id', gestor, async (req, res) => {
     exige(['aberta', 'andamento', 'resolvida'].includes(req.body.situacao), 'Escolha a situação.');
     const resposta = texto(req.body.resposta, 1000);
-    exige(resposta || req.body.situacao !== 'andamento', 'Escreva a resposta para a pessoa e toque em Responder.', 400, 'resposta');
-    const [antes] = await q('select * from reclamacoes where id=$1', [Number(req.params.id) || 0]);
-    exige(antes, 'Reclamação não encontrada.', 404);
-    await q('update reclamacoes set situacao=$2, resposta=$3 where id=$1', [antes.id, req.body.situacao, resposta || null]);
-    if (resposta && resposta !== antes.resposta) {
+    const [antes, nova] = await tx(async (fn) => {
+      const [r] = await fn('select * from reclamacoes where id=$1 for update', [Number(req.params.id) || 0]);
+      exige(r, 'Reclamação não encontrada.', 404);
+      // Abrir de novo um problema já respondido não pede outra resposta.
+      exige(resposta || req.body.situacao !== 'andamento' || (r.situacao === 'resolvida' && r.resposta), 'Escreva a resposta para a pessoa e toque em Responder.', 400, 'resposta');
+      const outra = Boolean(resposta) && resposta !== r.resposta;
+      await fn('update reclamacoes set situacao=$2, resposta=$3 where id=$1', [r.id, req.body.situacao, outra ? resposta : r.resposta]);
+      if (outra) await fn('insert into respostas (reclamacao_id, texto) values ($1,$2)', [r.id, resposta]);
+      return [r, outra];
+    });
+    if (nova) {
       const [l] = await q(`${SQL_LOCACAO} where l.id=$1`, [antes.locacao_id]);
       if (zapLigado()) await avisar(`resposta-${antes.id}-${Date.now()}`, l.celular, 'problema_respondido', [l.inquilino.split(' ')[0], antes.assunto]);
     }
@@ -883,7 +893,7 @@ export function criarApp(db) {
       renovar: (await terminando(PERTO_DO_FIM)).map((l) => ({ id: l.id, inquilino: l.inquilino, unidade: l.unidade, fim: l.fim, quer_renovar: l.quer_renovar, renovacao: l.renovacao })),
       devolver: await q(`${SQL_LOCACAO} where l.situacao='encerrada' and l.saldo_saida_centavos > 0 and l.devolvido_em is null order by l.id`),
       luz: (await locacoesComLuz()).filter((x) => x.ler).length,
-      reclamacoes: await q("select r.*, p.nome, p.celular, u.nome as unidade from reclamacoes r join locacoes l on l.id=r.locacao_id join usuarios p on p.id=l.inquilino_id join unidades u on u.id=l.unidade_id order by (r.situacao='resolvida'), r.id desc limit 100"),
+      reclamacoes: await comRespostas(await q("select r.*, p.nome, p.celular, u.nome as unidade from reclamacoes r join locacoes l on l.id=r.locacao_id join usuarios p on p.id=l.inquilino_id join unidades u on u.id=l.unidade_id order by (r.situacao='resolvida'), r.id desc limit 100")),
     });
   });
   app.post('/api/locacoes/:id/senha', gestor, async (req, res) => {

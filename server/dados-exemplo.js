@@ -131,6 +131,7 @@ export async function ano(db) {
       const r = await quem.p('POST', `/locacoes/${quem.id}/reclamacoes`, { assunto, descricao });
       if (situacao) await gestor('PUT', `/reclamacoes/${r.id}`, { situacao, resposta });
       await db.q("update reclamacoes set criado_em = $2::date + interval '12 hours' where id = $1", [r.id, quando]);
+      await db.q("update respostas set criado_em = $2::date + interval '15 hours' where reclamacao_id = $1", [r.id, quando]);
     }
   } finally {
     srv.closeAllConnections();

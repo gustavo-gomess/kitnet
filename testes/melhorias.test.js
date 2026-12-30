@@ -1,8 +1,11 @@
 // O que veio depois da primeira entrega: endereço, documentos antigos, saída, recibo, comprovante, respostas e fotos.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { abrirBanco } from '../server/db.js';
-import { criarApp } from '../server/app.js';
+import { criarApp, garantirAdmin } from '../server/app.js';
 import { textoRecibo } from '../server/contrato.js';
 import { basico } from '../server/dados-exemplo.js';
 import { avisarTrintaDias, hoje, somaDias, somaMeses } from '../server/calculos.js';
@@ -195,4 +198,49 @@ test('comprovante: opcional, trocar apaga o anterior, e serve quando o dinheiro 
   assert.equal(await existe(daLuz), 1);
   assert.equal((await gestor('POST', '/locacoes/1/leitura/desfazer', {})).status, 200);
   assert.equal(await existe(daLuz), 0);
+});
+
+test('problemas: cada resposta fica guardada, e mudar a situação não repete', async () => {
+  const { id } = (await maria('POST', '/locacoes/1/reclamacoes', { assunto: 'Água', descricao: 'A pia pinga' })).j;
+  const mudar = (situacao, resposta) => gestor('PUT', `/reclamacoes/${id}`, { situacao, resposta });
+  const ver = async () => (await locacao(1, maria)).reclamacoes.find((r) => r.id === id);
+  const textos = async () => (await ver()).respostas.map((x) => x.texto);
+  assert.equal((await mudar('andamento', '')).status, 400);
+  await mudar('andamento', 'Vou amanhã');
+  await mudar('andamento', 'Só consigo na sexta');
+  await mudar('andamento', 'Só consigo na sexta');
+  assert.equal((await mudar('resolvida', '')).status, 200);
+  assert.deepEqual(await textos(), ['Vou amanhã', 'Só consigo na sexta']);
+  assert.ok((await ver()).respostas.every((x) => x.criado_em));
+  assert.deepEqual([(await ver()).situacao, (await ver()).resposta], ['resolvida', 'Só consigo na sexta'], 'resolver sem texto mantém a última');
+  assert.equal((await mudar('andamento', '')).status, 200, 'abrir de novo não pede outra resposta');
+  assert.equal((await mudar('andamento', '')).status, 400, 'responder em branco pede o texto');
+  assert.deepEqual((await gestor('GET', '/painel')).j.reclamacoes.find((r) => r.id === id).respostas.map((x) => x.texto), await textos());
+  await Promise.all([mudar('andamento', 'Troquei'), mudar('andamento', 'Troquei')]);
+  assert.equal((await textos()).length, 3, 'dois toques, uma resposta');
+
+  // o administrador corrige a última nos dois lugares
+  const admin = pessoa();
+  await garantirAdmin(db, { celular: '11955555555', senha: '9876' });
+  await admin('POST', '/entrar', { celular: '11955555555', senha: '9876' });
+  await admin('PUT', `/admin/reclamacoes/${id}`, { resposta: 'Troquei a torneira' });
+  assert.deepEqual([(await textos()).at(-1), (await ver()).resposta], ['Troquei a torneira', 'Troquei a torneira']);
+  await admin('PUT', `/admin/reclamacoes/${id}`, { resposta: '' });
+  assert.deepEqual([(await textos()).length, (await ver()).resposta], [2, 'Só consigo na sexta']);
+});
+
+test('problemas respondidos antes do histórico entram uma vez só', async () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'kitnet-'));
+  try {
+    let b = await abrirBanco({ url: '', pasta });
+    await basico(b);
+    await b.q('drop table respostas'); // o banco como era
+    await b.q("insert into reclamacoes (locacao_id, assunto, situacao, resposta) values (1,'Luz','resolvida','Troquei a lâmpada'), (1,'Água','aberta',null)");
+    for (let i = 0; i < 2; i++) { // liga o app duas vezes
+      await b.fechar();
+      b = await abrirBanco({ url: '', pasta });
+      assert.deepEqual(await b.q('select reclamacao_id, texto, criado_em from respostas'), [{ reclamacao_id: 1, texto: 'Troquei a lâmpada', criado_em: null }]);
+    }
+    await b.fechar();
+  } finally { rmSync(pasta, { recursive: true, force: true }); }
 });
