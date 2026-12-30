@@ -190,14 +190,15 @@ const APARELHO = navigator.userAgent, IPHONE = /iPhone|iPad|iPod/.test(APARELHO)
 const ONDE = IPHONE || /Android|Mobile/.test(APARELHO) ? 'celular' : 'computador';
 const INSTALADO = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const SERVE = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const BLOQUEADO = `Os avisos estão bloqueados neste ${ONDE}. Para liberar, abra os ajustes do ${ONDE}, procure este app ou o navegador e ligue as notificações.`;
+const BLOQUEADO = `Os avisos estão desligados neste ${ONDE}.`;
+const TUDO_BEM = 'Sem os avisos, o app funciona igual.';
 export function AvisosNoCelular({ para }) {
   const [d, r] = useDados(SERVE ? '/push' : '/eu');
   const a = useAcao();
   if (!SERVE) return IPHONE ? <details><summary>Receber avisos neste iPhone</summary>{INSTALADO ? <p>Este iPhone precisa ser atualizado para receber avisos. Abra Ajustes, Geral e Atualização de Software.</p>
     : <><p>Primeiro, coloque o app na tela do seu iPhone:</p><ol><li>Abra esta página no <b>Safari</b>.</li><li>Toque em <b>Compartilhar</b>, o quadrado com uma seta para cima.</li><li>Toque em <b>Adicionar à Tela de Início</b>.</li><li>Abra o app pelo desenho novo e volte aqui para ligar os avisos.</li></ol></>}</details> : null;
   if (!d) return null; // é um extra: sem resposta, a tela segue sem ele
-  if (Notification.permission === 'denied') return <details><summary>Receber avisos neste {ONDE}</summary><p>{BLOQUEADO}</p></details>;
+  if (Notification.permission === 'denied') return <details open={Boolean(a.erro)}><summary>Receber avisos neste {ONDE}</summary><p>{BLOQUEADO} Para ligar:</p><ol><li>Abra os <b>Ajustes</b> do {ONDE}.</li><li>Entre em <b>Notificações</b>, que são os avisos.</li><li>Procure este app. Se não achar, procure o programa que você usa para abrir a internet.</li><li>Ligue e volte aqui.</li></ol><p>{TUDO_BEM}</p></details>;
   const ligar = async () => {
     const pode = await Notification.requestPermission();
     if (pode !== 'granted') throw new Error(pode === 'denied' ? BLOQUEADO : 'Para receber, toque de novo e escolha "Permitir".');
@@ -207,7 +208,7 @@ export function AvisosNoCelular({ para }) {
       const { pushManager } = await navigator.serviceWorker.ready;
       await (await pushManager.getSubscription())?.unsubscribe(); // pode ser de antes, com outra chave
       s = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: d.chave });
-    } catch (e) { console.error(e); throw new Error(`Não deu para ligar os avisos neste ${ONDE}. Confira a internet e tente de novo.`); }
+    } catch (e) { console.error(e); throw new Error(`Não deu para ligar os avisos neste ${ONDE}. Confira a internet e tente mais tarde. ${TUDO_BEM}`); }
     await api('/push', { metodo: 'PUT', corpo: s.toJSON() });
     await r();
   };

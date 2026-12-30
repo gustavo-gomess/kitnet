@@ -39,7 +39,7 @@ function Receber({ c, feito }) {
 const VerComprovante = ({ c, tipo = 'claro' }) => c.comprovante_id && <a className={`botao ${tipo}`} href={`#/arquivo/${c.comprovante_id}/comprovante/${c.id}`}>Ver o comprovante</a>;
 const DisseQuePagou = ({ c }) => <><p className="caixa atencao">A pessoa disse que pagou. Confira no seu banco.</p><VerComprovante c={c} /></>;
 const Esperando = ({ c }) => c.nao_caiu_em && <p className="caixa">Você marcou que não caiu em {dataBR(noBrasil(c.nao_caiu_em)).slice(0, 5)}. Agora falta a pessoa responder.</p>;
-const NaoCaiu = ({ c, feito }) => <Confirmar botao="Não caiu na conta" pergunta="O dinheiro não chegou no seu banco?" sim="Sim, não chegou" acao={async () => { await api(`/cobrancas/${c.id}/nao-caiu`, { corpo: {} }); await feito(); }}>
+const NaoCaiu = ({ c, feito }) => <Confirmar botao="Não caiu na conta" pergunta="O dinheiro não chegou no seu banco?" sim="Sim, não chegou" acao={async () => { await api(`/cobrancas/${c.id}/nao-caiu`, { corpo: {} }); await feito(); setTimeout(() => aoCentro(document.getElementById(`conta-${c.id}`)), 50); }}>
   <p>{c.descricao}: {reais(c.valor_hoje)}. A conta volta a ficar em aberto, e o app pede para a pessoa conferir e mandar o comprovante.</p></Confirmar>;
 
 export function Painel({ eu }) {
@@ -59,8 +59,8 @@ export function Painel({ eu }) {
     {d.saidas.length > 0 && <><h2>Vão sair</h2>{d.saidas.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>{l.inquilino}</b><p>{l.unidade}. {l.saida_em < hoje() ? `Avisou que saía em ${dataBR(l.saida_em)}` : l.saida_em === hoje() ? 'Sai hoje' : `Sai em ${dataBR(l.saida_em)}`}</p><small className={`selo ${l.saida_em <= hoje() ? 'aberta' : 'andamento'}`}>{l.saida_em <= hoje() ? 'Fazer a conta e encerrar' : `Avisou em ${dataBR(l.aviso_saida_em)}`}</small></a>)}</>}
     {d.devolver.length > 0 && <><h2>Dinheiro para devolver</h2>{d.devolver.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>Devolver {reais(l.saldo_saida_centavos)} para {l.inquilino}</b><p>{l.unidade}. Saiu em {dataBR(l.encerrada_em)}. Já devolveu? Toque para marcar.</p></a>)}</>}
     {d.luz > 0 && <a className="cartao toque" href="#/luz"><b>Hora de ler a luz</b><p>{d.luz === 1 ? '1 medidor para anotar' : `${d.luz} medidores para anotar`}. Toque para começar.</p></a>}
-    {d.copia.lembrar && <a className="cartao toque" href="#/copia"><b>Hora de guardar uma cópia</b><p>{d.copia.ultima ? `A última foi em ${dataBR(d.copia.ultima)}.` : 'Você ainda não guardou nenhuma.'} Toque para baixar.</p></a>}
-    {cobrar.length > 0 && <><h2>Pagamentos</h2>{cobrar.map((c) => <div key={c.id} className="cartao"><b>{c.nome}</b><p>{c.unidade}: {c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p><Esperando c={c} />
+    {d.copia.lembrar && <a className="cartao toque" href="#/copia"><b>Hora de guardar uma cópia de segurança do app</b><p>{d.copia.ultima ? `A última foi em ${dataBR(d.copia.ultima)}.` : 'Você ainda não guardou nenhuma.'} Toque para baixar.</p></a>}
+    {cobrar.length > 0 && <><h2>Pagamentos</h2>{cobrar.map((c) => <div key={c.id} id={`conta-${c.id}`} className="cartao"><b>{c.nome}</b><p>{c.unidade}: {c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p><Esperando c={c} />
       {c.informada_em ? <DisseQuePagou c={c} />
         : <a className="botao zap" target="_blank" rel="noreferrer" href={zap(c.celular, recado(c))} onClick={() => api(`/cobrancas/${c.id}/avisada`, { corpo: {} }).then(recarregar, () => {})}>{d.zap && !c.avisada_em ? 'Avisar agora (o app também avisa sozinho)' : c.avisada_em ? `Avisar de novo (avisado em ${new Date(c.avisada_em).toLocaleDateString('pt-BR')})` : 'Avisar pelo WhatsApp'}</a>}
       <Receber c={c} feito={recarregar} />{c.informada_em && <NaoCaiu c={c} feito={recarregar} />}</div>)}</>}
@@ -338,7 +338,7 @@ function Ativa({ l, feito }) {
       <Botao tipo="claro" onClick={verConta}>Ver a conta da saída</Botao></div>}
     {l.situacao === 'ativa' && <Renovar l={l} feito={feito} />}
     {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}<Renovacoes l={l} />
-    <h2>Para receber</h2>{abertas.length ? abertas.map((c) => <div key={c.id} className="cartao"><p>{c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p><Esperando c={c} />{c.informada_em && <DisseQuePagou c={c} />}<Receber c={c} feito={feito} />{c.informada_em && <NaoCaiu c={c} feito={feito} />}</div>) : <p>Nada em aberto.</p>}
+    <h2>Para receber</h2>{abertas.length ? abertas.map((c) => <div key={c.id} id={`conta-${c.id}`} className="cartao"><p>{c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p><Esperando c={c} />{c.informada_em && <DisseQuePagou c={c} />}<Receber c={c} feito={feito} />{c.informada_em && <NaoCaiu c={c} feito={feito} />}</div>) : <p>Nada em aberto.</p>}
     {pagas.length > 0 && <details><summary>Já recebidos ({pagas.length})</summary><ul className="lista">{pagas.map((c) => <li key={c.id} className="recebido"><span>{c.descricao}<small>{dataBR(c.paga_em)}, {c.forma}{c.valor_pago_centavos !== c.valor_centavos && `. A conta era de ${reais(c.valor_centavos)}`}</small></span><b>{reais(c.valor_pago_centavos)}</b><Recibo c={c} /><VerComprovante c={c} tipo="link" />{podeDesfazer(c) && <Desfazer c={c} feito={feito} />}</li>)}</ul></details>}
     {l.situacao === 'ativa' && <div ref={caixaDaConta}><Saida key={l.saida_em} l={l} feito={feito} aberto={contaAberta} setAberto={abrirConta} /></div>}</>;
 }
