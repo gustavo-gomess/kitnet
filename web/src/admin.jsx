@@ -8,12 +8,14 @@ export function Inicio({ sair }) {
   if (!d) return <Tela titulo="Configurador"><Carregando erro={erro} tentar={r} /></Tela>;
   return <Tela titulo="Configurador">
     <p className="caixa atencao">Aqui você muda o banco direto. Vale na hora para todo mundo, e o app não avisa ninguém.</p>
+    <a className="botao claro" href="#/gestao">Ver acompanhamento e gráficos</a>
     <h2>Registros</h2>
     <ul className="lista">{d.map((t) => <li key={t.id}><a href={`#/tabela/${t.id}`}><span>{t.nome}<small>{t.ajuda}</small></span><b>{t.total}</b></a></li>)}</ul>
     <h2>Configuração</h2>
     <a className="botao claro" href="#/unidades">Kitnets e boxes</a>
     <a className="botao claro" href="#/dados">Dados do dono e Pix</a>
     <a className="botao claro" href="#/modelos">Texto dos contratos</a>
+    <a className="botao claro" href="#/guia">Aprender a usar</a>
     <Confirmar tipo="link" botao="Sair do app" pergunta="Quer sair do app?" sim="Sim, sair" acao={sair}><p>Para voltar, você vai precisar do celular e da senha.</p></Confirmar>
   </Tela>;
 }

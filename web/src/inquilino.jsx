@@ -138,7 +138,7 @@ export function Pedido({ id, passo, trocar }) {
     <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { await api(`/locacoes/${id}/cpf`, { metodo: 'PUT', corpo: { cpf } }); await recarregar(); setCpf(null); if (trocar) return voltarUma(); history.replaceState(history.state, '', `#/pedido/${id}/cpf`); avancar(`#/pedido/${id}/${pendentes[0] ?? 'fim'}`); }); }}>
       <Campo rotulo="CPF" inputMode="numeric" placeholder="000.000.000-00" value={cpf} onChange={(e) => setCpf(cpfBR(e.target.value))} />
       <Botao type="submit" ocupado={a.ocupado}>Continuar</Botao><Erro>{a.erro}</Erro></form>
-    <p className="miudo">Seus dados e documentos são usados só para este aluguel. Só o dono pode ver.</p></Tela>;
+    <p className="miudo">Só o dono abre seus documentos. <a href="#/seusdados">O que fazemos com seus dados</a></p></Tela>;
   if (falta) {
     const [t, ajuda] = DOC[falta];
     const enviado = l.documentos.find((d) => d.tipo === falta);

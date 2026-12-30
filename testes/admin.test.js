@@ -47,6 +47,7 @@ test('só o administrador entra no configurador, e nada secreto sai dele', async
     if (l[0]) assert.equal((await admin('GET', `/admin/${t.id}/${l[0].id}`)).status, 200, t.id);
   }
   assert.equal((await admin('GET', '/painel')).status, 403, 'o administrador não é gestor');
+  assert.equal((await admin('GET', '/evolucao')).status, 200, 'mas acompanha os gráficos');
 });
 
 test('usuários: corrige dados, troca a senha e não aceita coluna escondida', async () => {
@@ -104,6 +105,25 @@ test('unidades e dados do dono: as mesmas telas e regras do gestor', async () =>
   assert.equal((await admin('PUT', '/ajustes', { cidade: 'Campinas' })).j.cidade, 'Campinas');
   assert.equal((await maria('PUT', '/ajustes', { cidade: 'X' })).status, 403);
   assert.ok((await admin('GET', '/locacoes')).j.length > 0);
+});
+
+test('guia de primeiro acesso: guarda o passo, e terminado não volta sozinho', async () => {
+  const guia = async (p) => (await p('GET', '/eu')).j.eu.guia;
+  assert.equal(await guia(gestor), null);
+  assert.equal((await gestor('PUT', '/guia', { passo: '3' })).status, 200);
+  assert.deepEqual([await guia(gestor), await guia(admin)], ['3', null], 'cada um tem o seu');
+  assert.equal((await gestor('PUT', '/guia', { passo: 'x' })).status, 400);
+  await gestor('PUT', '/guia', { passo: 'fim' });
+  await gestor('PUT', '/guia', { passo: '2' });
+  assert.equal(await guia(gestor), 'fim');
+  assert.equal((await admin('PUT', '/guia', { passo: 'fim' })).status, 200);
+  await entrar(maria, '11955550002', '222222');
+  assert.equal((await maria('PUT', '/guia', { passo: '1' })).status, 403);
+  assert.equal((await ninguem('PUT', '/guia', { passo: '1' })).status, 401);
+  // o nome provisório some quando o gestor escreve o dele
+  await db.q("update usuarios set nome='Gestor' where papel='gestor'");
+  await gestor('PUT', '/ajustes', { nome: 'Carlos Exemplo' });
+  assert.equal((await gestor('GET', '/eu')).j.eu.nome, 'Carlos Exemplo');
 });
 
 test('a configuração manda no acesso do administrador', async () => {

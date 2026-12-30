@@ -123,7 +123,7 @@ function FormUnidade({ u, nova, recarregar }) {
       <Campo rotulo="Nome" placeholder="Exemplo: Kitnet 1" {...c('nome')} />
       <Campo rotulo="Como é" linhas={3} placeholder="Tamanho, andar, o que está incluso" {...c('descricao')} />
       <Valor rotulo="Aluguel por mês (R$)" placeholder="800,00" {...c('valor')} />
-      <Valor rotulo="Caução (R$)" ajuda={f.tipo === 'kitnet' ? 'No máximo 3 aluguéis.' : ''} placeholder="800,00" {...c('caucao')} />
+      <Valor rotulo="Caução (R$)" ajuda={`Dinheiro que você guarda e devolve quando a pessoa sair.${f.tipo === 'kitnet' ? ' No máximo 3 aluguéis.' : ''} Deixe vazio se não cobra.`} placeholder="Sem caução" {...c('caucao')} />
       <Campo rotulo="Luz incluída por mês (kWh)" ajuda="O que passar disso é cobrado à parte. Deixe vazio se não cobra luz. Mudar aqui não altera contratos já feitos." inputMode="numeric" placeholder="100" {...c('cota')} />
       <label className="marca"><input type="checkbox" checked={f.oculta} onChange={(e) => setF({ ...f, oculta: e.target.checked })} /> Esconder dos interessados (em reforma, por exemplo)</label>
       <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao><Erro>{a.erro}</Erro></form>
@@ -135,18 +135,22 @@ export function Locacoes() {
   const [d, r, erro] = useDados('/locacoes');
   if (!d) return <Tela titulo="Aluguéis"><Carregando erro={erro} tentar={r} /></Tela>;
   const grupo = (t, l, junto) => l.length > 0 && <><h2>{t}</h2><ul className="lista">{l.map((x) => <li key={x.id}><a href={`#/locacao/${x.id}`}><span>{x.inquilino}<small>{x.unidade}{!junto && `. ${nomeSituacao(x)}`}</small></span><b>›</b></a></li>)}</ul></>;
-  return <Tela titulo="Aluguéis">{!d.length && <p>Nenhum pedido ainda. Mande o endereço do app para os interessados.</p>}
+  return <Tela titulo="Aluguéis">{!d.length && <><p>Nenhum pedido ainda. Mande o endereço do app para os interessados.</p><Convidar /></>}
     {grupo('Pedidos', d.filter((x) => ['analise', 'assinar', 'conferir'].includes(x.situacao)))}{grupo('Alugados', d.filter((x) => x.situacao === 'ativa'), true)}{grupo('Antigos', d.filter((x) => ['recusada', 'encerrada'].includes(x.situacao)))}</Tela>;
 }
 
+export const Convidar = () => <a className="botao zap" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`Oi! Veja as kitnets e os boxes para alugar e faça seu pedido por aqui: ${location.origin}`)}`}>Mandar pelo WhatsApp</a>;
+
 // Contrato com início antigo (quem já mora lá) nasce com aluguéis vencidos. Avisa antes de criar.
+const quantosVencidos = (inicio) => mesesDeAluguel(inicio, somaDias(hoje(), -1)).length;
 function Vencidos({ inicio }) {
-  const n = mesesDeAluguel(inicio, somaDias(hoje(), -1)).length;
+  const n = quantosVencidos(inicio);
   return n > 0 && <p className="caixa atencao">O início é {dataBR(inicio)}. {n === 1 ? '1 aluguel já venceu e vai aparecer como atrasado' : `${n} aluguéis já venceram e vão aparecer como atrasados`} quando o aluguel começar.</p>;
 }
 const NOME_DOC = { frente: 'Documento (frente)', verso: 'Documento (verso)', renda: 'Comprovante de renda' };
 export function Locacao({ id }) {
   const [l, r, erro] = useDados(`/locacoes/${id}`);
+  const [jaPagos, setJaPagos] = useState(false);
   if (!l) return <Tela voltar="#/locacoes"><Carregando erro={erro} tentar={r} /></Tela>;
   const post = (c, corpo = {}) => api(`/locacoes/${id}/${c}`, { corpo }).then(r);
   return <Tela titulo={l.inquilino} voltar="#/locacoes">
@@ -162,7 +166,7 @@ export function Locacao({ id }) {
     {l.situacao === 'conferir' && <><h2>Confira o contrato</h2>{l.assinado_papel ? <><p>A pessoa assinou no papel. Confira a foto e comece o aluguel.</p><a className="botao claro" href={`#/arquivo/${l.assinado_id}/papel`}>Ver a foto do contrato</a></> : <>
       <a className="botao claro" href={`/api/arquivos/${l.assinado_id}?baixar=1`} download>1. Baixar contrato assinado</a><a className="botao claro" href="https://validar.iti.gov.br" target="_blank" rel="noreferrer">2. Conferir no site do Gov.br</a><a className="botao claro" href="https://assinador.iti.br" target="_blank" rel="noreferrer">3. Assinar também no Gov.br</a>
       <Enviar tipo="claro" caminho={`/locacoes/${id}/final`} aoEnviar={r}>{l.final_id ? '4. Contrato final enviado. Trocar' : '4. Enviar com as duas assinaturas'}</Enviar></>}
-      <Confirmar tipo="" botao={l.assinado_papel ? 'Começar o aluguel' : '5. Começar o aluguel'} pergunta={l.final_id || l.assinado_papel ? 'Contrato conferido? As cobranças vão começar.' : 'Você ainda não enviou o contrato com a sua assinatura. Começar mesmo assim?'} sim="Sim, começar" acao={() => post('ativar')}><Vencidos inicio={l.inicio} /></Confirmar>
+      <Confirmar tipo="" botao={l.assinado_papel ? 'Começar o aluguel' : '5. Começar o aluguel'} pergunta={l.final_id || l.assinado_papel ? 'Contrato conferido? As cobranças vão começar.' : 'Você ainda não enviou o contrato com a sua assinatura. Começar mesmo assim?'} sim="Sim, começar" acao={() => post('ativar', { ja_pagos: jaPagos })}>{quantosVencidos(l.inicio) > 0 && <><label className="marca"><input type="checkbox" checked={jaPagos} onChange={(e) => setJaPagos(e.target.checked)} /> A pessoa já mora aqui e já pagou {l.caucao_centavos > 0 ? 'o caução e os aluguéis' : 'os aluguéis'} até hoje</label>{jaPagos ? <p>O app marca tudo como recebido no dia do vencimento.</p> : <Vencidos inicio={l.inicio} />}</>}</Confirmar>
       <Devolver post={post} /></>}
     {['analise', 'assinar', 'conferir'].includes(l.situacao) && <Recusar post={post} />}
     {['ativa', 'encerrada'].includes(l.situacao) && <Ativa l={l} feito={r} />}
@@ -215,7 +219,7 @@ function Aprovar({ l, feito }) {
       <Campo rotulo="Começa em" ajuda="O aluguel vence todo mês neste mesmo dia." type="date" {...c('inicio')} />
       <Campo rotulo="Por quantos meses" inputMode="numeric" {...c('meses')} />
       <Valor rotulo="Aluguel por mês (R$)" {...c('valor')} /><Valor rotulo="Caução (R$)" {...c('caucao')} />
-      <Valor rotulo="Multa cheia por sair antes (R$)" ajuda="O app cobra só a parte dos dias que faltarem." {...c('multa')} />
+      <Valor rotulo="Multa cheia por sair antes (R$)" ajuda="O app cobra só a parte dos dias que faltarem. Exemplo: multa de 800,00 e metade do prazo pela frente, cobra 400,00." {...c('multa')} />
       <Botao type="submit" ocupado={a.ocupado}>{l.situacao === 'analise' ? 'Aprovar e criar contrato' : 'Criar o contrato de novo'}</Botao><Erro>{a.erro}</Erro></form></>;
 }
 
@@ -316,7 +320,7 @@ function Saida({ l, feito }) {
 }
 
 export function Mais({ sair }) {
-  return <Tela titulo="Mais"><a className="botao claro" href="#/evolucao">Evolução dos aluguéis</a><a className="botao claro" href="#/luz">Luz dos inquilinos</a><a className="botao claro" href="#/relatorio">Relatório da contadora</a><a className="botao claro" href="#/chamados">Problemas avisados</a><a className="botao claro" href="#/dados">Meus dados e Pix</a><a className="botao claro" href="#/avisos">Avisos pelo WhatsApp</a><a className="botao claro" href="#/modelos">Texto dos contratos</a><a className="botao claro" href="#/senha">Trocar minha senha</a><Confirmar tipo="link" botao="Sair do app" pergunta="Quer sair do app?" sim="Sim, sair" acao={sair}><p>Para voltar, você vai precisar do celular e da senha.</p></Confirmar></Tela>;
+  return <Tela titulo="Mais"><a className="botao claro" href="#/guia">Aprender a usar o app</a><a className="botao claro" href="#/luz">Luz dos inquilinos</a><a className="botao claro" href="#/chamados">Problemas avisados</a><a className="botao claro" href="#/dados">Meus dados e Pix</a><a className="botao claro" href="#/avisos">Avisos pelo WhatsApp</a><a className="botao claro" href="#/modelos">Texto dos contratos</a><a className="botao claro" href="#/senha">Trocar minha senha</a><Confirmar tipo="link" botao="Sair do app" pergunta="Quer sair do app?" sim="Sim, sair" acao={sair}><p>Para voltar, você vai precisar do celular e da senha.</p></Confirmar></Tela>;
 }
 
 const NOME_AVISO = { conta_vencendo: 'Conta vencendo', conta_atrasada: 'Conta atrasada', pagamento_recebido: 'Pagamento recebido', pagamento_nao_achado: 'Pagamento não achado', pedido_aprovado: 'Pedido aprovado', pedido_encerrado: 'Pedido não aprovado', assinar_de_novo: 'Assinar de novo', contrato_confirmado: 'Contrato confirmado', contrato_terminando: 'Contrato terminando', renovacao_pronta: 'Renovação para assinar', problema_respondido: 'Resposta a um problema', resumo_do_dia: 'Seu resumo do dia' };
@@ -394,36 +398,10 @@ function Medidor({ l, preco, feito }) {
   </div>;
 }
 
-const mesBR = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-export function Evolucao() {
-  const [d, r, erro] = useDados('/evolucao');
-  if (!d) return <Tela titulo="Evolução dos aluguéis" voltar="#/mais"><Carregando erro={erro} tentar={r} /></Tela>;
-  if (!d.meses.length) return <Tela titulo="Evolução dos aluguéis" voltar="#/mais"><p>Os números aparecem aqui quando o primeiro aluguel começar.</p></Tela>;
-  const maior = Math.max(1, ...d.meses.map((m) => m.recebido));
-  const fechados = d.meses.slice(0, -1);
-  const media = (l) => <b>{reais(l.reduce((t, m) => t + m.recebido, 0) / l.length)}</b>;
-  return <Tela titulo="Evolução dos aluguéis" voltar="#/mais">
-    <h2>Hoje</h2>
-    <div className="numeros"><div><small>Alugadas</small><b>{d.alugadas} de {d.total}</b></div><div><small>Aluguéis por mês</small><b>{reais(d.por_mes)}</b></div>
-      <div className={d.atrasado ? 'ruim' : ''}><small>Atrasado, com multa</small><b>{reais(d.atrasado)}</b></div><div><small>Caução guardado</small><b>{reais(d.caucoes)}</b></div></div>
-    {d.devedores.length > 0 && <><h2>Quem está atrasado</h2><ul className="lista">{d.devedores.map((l) => <li key={l.id}><a href={`#/locacao/${l.id}`}><span>{l.inquilino}<small>{l.unidade}{l.saiu && '. Já saiu'}</small></span><b>{reais(l.valor)} ›</b></a></li>)}</ul></>}
-    <h2>Recebido por mês</h2>
-    {fechados.length >= 6 ? <p>Nos últimos 3 meses completos entrou, em média, {media(fechados.slice(-3))} por mês. Nos 3 anteriores, {media(fechados.slice(-6, -3))}.</p>
-      : fechados.length > 0 && <p>Média: {media(fechados)} por mês, sem contar o mês atual.</p>}
-    <p>Toque em um mês para ver quem pagou.</p>
-    <ul className="lista">{[...d.meses].reverse().map((m, i) => <li key={m.mes}><a className="mes" href={`#/relatorio/${m.mes}`}><span>{mesBR(m.mes)}{i === 0 && ' (até hoje)'}</span><b>{reais(m.recebido)}</b>
-      <i style={{ width: `${(100 * m.recebido) / maior}%` }} /><small>{m.alugadas} {m.alugadas === 1 ? 'alugada' : 'alugadas'}{m.falta > 0 && <>. <span className="menos">Ainda falta {reais(m.falta)}</span></>}</small></a></li>)}</ul>
-    {d.terminam.length > 0 && <><h2>Contratos no fim do prazo</h2><ul className="lista">{d.terminam.map((l) => <li key={l.id}><a href={`#/locacao/${l.id}`}><span>{l.inquilino}<small>{l.unidade}. {l.fim < hoje() ? 'Terminou' : 'Termina'} em {dataBR(l.fim)}</small></span><b>›</b></a></li>)}</ul></>}
-    <h2>Recebido por unidade</h2>
-    <ul className="lista">{d.unidades.map((u) => <li key={u.nome}><span>{u.nome}<small>Alugada em {u.meses} de {d.meses.length} {d.meses.length === 1 ? 'mês' : 'meses'}</small></span><b>{reais(u.recebido)}</b></li>)}</ul>
-    <a className="botao" href="/api/evolucao?formato=pdf" download>Baixar em PDF</a>
-  </Tela>;
-}
-
 export function Relatorio({ inicial }) {
   const [mes, setMes] = useState(inicial ?? hoje().slice(0, 7));
   const [d, r, erro] = useDados(`/relatorio?mes=${mes}`);
-  return <Tela titulo="Relatório da contadora" voltar="#/mais"><Campo rotulo="Mês" type="month" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} />
+  return <Tela titulo="Relatório da contadora" voltar="#/gestao"><Campo rotulo="Mês" type="month" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} />
     {!d ? <Carregando erro={erro} tentar={r} /> : <><p className="preco">Total: {reais(d.total)}</p>{d.luz > 0 && <p>Desse total, {reais(d.luz)} são de luz a mais.</p>}
       {d.linhas.length ? <ul className="lista">{d.linhas.map((l, i) => <li key={i}><span>{l.nome}<small>{dataBR(l.paga_em)}. {l.unidade}, {l.descricao}</small></span><b>{reais(l.valor)}</b></li>)}</ul> : <p>Nenhuma receita neste mês.</p>}
       {d.caucoes.length > 0 && <p className="caixa">Caução recebido no mês: {reais(d.caucoes.reduce((t, c) => t + c.valor, 0))}. Não entra no total, porque é um dinheiro guardado.</p>}
