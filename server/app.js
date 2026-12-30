@@ -686,6 +686,21 @@ export function criarApp(db) {
     await q("update cobrancas set informada_em=now(), nao_caiu_em=null where id=$1 and situacao='aberta'", [c.id]);
     res.json({ ok: true });
   });
+  // Comprovante é opcional. Se o dono não achou o dinheiro, mandar o comprovante também avisa de novo que pagou.
+  app.put('/api/cobrancas/:id/comprovante', ...corpoArquivo, async (req, res) => {
+    temArquivo(req);
+    const c = await cobranca(req);
+    exige(req.eu.papel === 'inquilino', 'Só o inquilino manda o comprovante.', 403);
+    await tx(async (fn) => {
+      const [antes] = await fn('select * from cobrancas where id=$1 for update', [c.id]);
+      exige(antes.situacao === 'aberta', 'Essa conta já foi resolvida. Não precisa mandar o comprovante.', 409);
+      exige(antes.informada_em || antes.nao_caiu_em, 'Primeiro, toque em "Já paguei, avisar o dono".', 409);
+      const id = await guardar(c.inquilino_id, req.body, 'comprovante', { fn });
+      await fn('update cobrancas set comprovante_id=$2, informada_em=coalesce(informada_em, now()), nao_caiu_em=null where id=$1', [c.id, id]);
+      await fn('delete from arquivos where id=$1', [antes.comprovante_id]);
+    });
+    res.json({ ok: true });
+  });
   // a pessoa avisou que pagou, mas o dinheiro não chegou: a conta volta a esperar pagamento
   app.post('/api/cobrancas/:id/nao-caiu', gestor, async (req, res) => {
     const c = await cobranca(req);
@@ -728,10 +743,11 @@ export function criarApp(db) {
     exige(!c.asaas_id && c.forma !== 'descontado do caução', 'Esse pagamento não pode ser desfeito aqui.');
     const [l] = await q('select situacao from locacoes where id=$1', [c.locacao_id]);
     exige(l.situacao === 'ativa' || c.tipo === 'acerto', 'A locação já foi encerrada.');
-    const [falta] = await q('select id, situacao, asaas_id from cobrancas where origem_id=$1', [c.id]);
+    const [falta] = await q('select id, situacao, asaas_id, comprovante_id from cobrancas where origem_id=$1', [c.id]);
     exige(falta?.situacao !== 'paga', 'A diferença dessa conta também já foi paga. Desfaça ela primeiro.');
     if (falta) {
       await q('delete from cobrancas where id=$1', [falta.id]);
+      await q('delete from arquivos where id=$1', [falta.comprovante_id]);
       if (falta.asaas_id && asaas.asaasLigado()) await asaas.apagarCobranca(falta.asaas_id).catch((e) => console.error(e.message));
     }
     await q("update cobrancas set situacao='aberta', paga_em=null, valor_pago_centavos=null, forma=null, informada_em=null, nao_caiu_em=null where id=$1 and situacao='paga'", [c.id]);
@@ -811,13 +827,13 @@ export function criarApp(db) {
   });
   app.post('/api/locacoes/:id/leitura/desfazer', gestor, async (req, res) => {
     const l = await locacao(req, ['ativa']);
-    const [u] = await q('select r.*, c.situacao, c.asaas_id from leituras r left join cobrancas c on c.id=r.cobranca_id where r.locacao_id=$1 order by r.id desc limit 1', [l.id]);
+    const [u] = await q('select r.*, c.situacao, c.asaas_id, c.comprovante_id from leituras r left join cobrancas c on c.id=r.cobranca_id where r.locacao_id=$1 order by r.id desc limit 1', [l.id]);
     exige(u, 'Não há leitura para desfazer.');
     exige(u.situacao !== 'paga', 'Essa conta de luz já foi paga. Não dá para desfazer.');
     await tx(async (fn) => {
       await fn('delete from leituras where id=$1', [u.id]);
       if (u.cobranca_id) await fn('delete from cobrancas where id=$1', [u.cobranca_id]);
-      if (u.foto_id) await fn('delete from arquivos where id=$1', [u.foto_id]);
+      await fn('delete from arquivos where id in ($1,$2)', [u.foto_id, u.comprovante_id]);
     });
     if (u.asaas_id && asaas.asaasLigado()) await asaas.apagarCobranca(u.asaas_id).catch((e) => console.error(e.message));
     res.json({ ok: true });

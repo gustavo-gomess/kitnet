@@ -163,3 +163,5 @@ alter table usuarios add constraint usuarios_papel_check check (papel in ('gesto
 alter table usuarios add column if not exists guia text;
 -- Endereço completo: sai no contrato. O anúncio não mostra.
 alter table unidades add column if not exists endereco text not null default '';
+-- Comprovante que a pessoa manda, se quiser, depois de avisar que pagou.
+alter table cobrancas add column if not exists comprovante_id text references arquivos(id) on delete set null;

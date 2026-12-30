@@ -11,6 +11,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Faz o cadastro e envia fotos dos documentos, um por tela
 - Lê o contrato, assina no site do Gov.br e envia de volta
 - Paga com Pix copia e cola ou QR Code, vê o que já pagou e baixa o recibo em PDF
+- Se quiser, manda o comprovante depois de avisar que pagou, ou quando o dono não achou o dinheiro
 - Vê por que a luz veio a mais: quanto usou, quanto está incluído e a conta
 - Avisa um problema com foto e acompanha a resposta
 - Vê quanto pagaria se saísse antes do prazo
@@ -18,7 +19,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 
 **Gestor**
 - Tela inicial com o que resolver hoje: pedidos, pagamentos e problemas
-- Se a pessoa avisou que pagou e o dinheiro não chegou, toca em "Não caiu na conta", e o app pede para ela conferir
+- Se a pessoa avisou que pagou e o dinheiro não chegou, toca em "Não caiu na conta", e o app pede para ela conferir e mandar o comprovante
 - Desfaz um recebido marcado por engano e baixa o recibo de cada pagamento
 - Cadastra unidades, aprova pedidos e gera o contrato em PDF, com o endereço completo da unidade. O endereço não aparece no anúncio
 - Lembra o inquilino pelo WhatsApp 5 dias antes do vencimento, com a mensagem pronta

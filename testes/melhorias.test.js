@@ -157,3 +157,42 @@ test('senha: o inquilino troca a própria', async () => {
   assert.equal((await ninguem('POST', '/entrar', { celular, senha: '222222' })).status, 401);
   assert.equal((await maria('GET', '/locacoes')).status, 200, 'a senha dos outros não muda');
 });
+
+test('comprovante: opcional, trocar apaga o anterior, e serve quando o dinheiro não caiu', async () => {
+  const conta = async () => (await locacao(1, maria)).cobrancas.find((c) => c.tipo === 'aluguel' && c.situacao === 'aberta');
+  const { id } = await conta();
+  const mandar = (p, arq = JPG) => p('PUT', `/cobrancas/${id}/comprovante`, arq);
+  assert.equal((await mandar(maria)).status, 409, 'antes de avisar que pagou');
+  await maria('POST', `/cobrancas/${id}/informar`, {});
+  assert.deepEqual([(await mandar(ninguem)).status, (await mandar(beto)).status, (await mandar(gestor)).status], [401, 404, 403]);
+  assert.equal((await mandar(maria, Buffer.from('<script>alert(1)</script>'))).status, 400);
+  assert.equal((await gestor('GET', '/painel')).j.cobrancas.find((c) => c.id === id).comprovante_id, null, 'sem comprovante, tudo como antes');
+
+  assert.equal((await mandar(maria)).status, 200);
+  const um = (await conta()).comprovante_id;
+  assert.equal((await mandar(maria, PDF)).status, 200);
+  const dois = (await gestor('GET', '/painel')).j.cobrancas.find((c) => c.id === id).comprovante_id;
+  assert.deepEqual([await existe(um), await existe(dois)], [0, 1]);
+  assert.equal((await gestor('GET', `/arquivos/${dois}`)).status, 200);
+  for (const p of [beto, ninguem]) assert.equal((await p('GET', `/arquivos/${dois}`)).status, 404);
+
+  await gestor('POST', `/cobrancas/${id}/nao-caiu`, {});
+  assert.ok(!(await conta()).informada_em);
+  assert.equal((await mandar(maria)).status, 200);
+  const c = await conta();
+  assert.ok(c.informada_em && !c.nao_caiu_em, 'volta para o gestor conferir');
+  await gestor('POST', `/cobrancas/${id}/receber`, {});
+  assert.equal((await mandar(maria)).status, 409, 'conta paga');
+  assert.equal(await existe(c.comprovante_id), 1);
+  await gestor('POST', `/cobrancas/${id}/desfazer`, {});
+
+  // conta que some leva o comprovante junto
+  await gestor('POST', '/locacoes/1/leitura', { medidor: 1500 });
+  const luz = (await locacao(1)).cobrancas.find((x) => x.tipo === 'luz');
+  await maria('POST', `/cobrancas/${luz.id}/informar`, {});
+  await maria('PUT', `/cobrancas/${luz.id}/comprovante`, JPG);
+  const daLuz = (await locacao(1)).cobrancas.find((x) => x.id === luz.id).comprovante_id;
+  assert.equal(await existe(daLuz), 1);
+  assert.equal((await gestor('POST', '/locacoes/1/leitura/desfazer', {})).status, 200);
+  assert.equal(await existe(daLuz), 0);
+});
