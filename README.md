@@ -30,6 +30,13 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Acompanha a evolução em Mais > Evolução dos aluguéis: recebido por mês e por unidade, quantas estão alugadas, o que falta receber e contratos no fim do prazo. Também em PDF
 - Troca a própria senha em Mais > Trocar minha senha
 
+**Administrador** (quem cuida do app, separado do gestor)
+- Entra pela mesma tela e vê só o configurador
+- Corrige os registros do banco: usuários, aluguéis e pedidos, cobranças, leituras de luz, renovações e problemas
+- Muda unidades, dados do dono, Pix e texto dos contratos, com as mesmas telas do gestor
+- Cria uma senha nova para gestor ou inquilino
+- Não vê os documentos das pessoas e não apaga registros
+
 ## Rodar no computador
 
 Precisa só do [Node.js](https://nodejs.org) 20.12 ou mais novo.
@@ -53,8 +60,8 @@ O banco local é um Postgres embutido, gravado em `dados/`. Não precisa instala
 ## Como é por dentro
 
 ```
-web/       telas (React). publico, inquilino e gestor ficam em web/src
-server/    app.js (rotas), calculos.js (contas, usadas também na tela do gestor), contrato.js (PDFs), pix.js, asaas.js, whatsapp.js, schema.sql
+web/       telas (React). publico, inquilino, gestor e admin ficam em web/src
+server/    app.js (rotas), admin.js (configurador), calculos.js (contas, usadas também na tela do gestor), contrato.js (PDFs), pix.js, asaas.js, whatsapp.js, schema.sql
 testes/    npm test, e o "celular" usado pelo agente de teste
 .claude/agents/   os dois agentes
 ```
@@ -138,6 +145,12 @@ A API tem custo por mensagem entregue. Confira o preço atual no site da Meta. B
 O plano grátis do Render dorme depois de 15 minutos parado, e o da Vercel é só para uso não comercial. Servem para testar. Com inquilinos de verdade, use o plano pago do Render.
 
 O Neon grátis só volta até 6 horas no tempo. Guarde uma cópia do banco todo mês (`pg_dump "$DATABASE_URL" > copia.sql`), fora do repositório.
+
+### Acesso do administrador
+
+Preencha `ADMIN_CELULAR` e `ADMIN_SENHA` (de 4 a 6 números; prefira 6) no Render, em Environment, ou no `.env`. Sem as duas, o configurador fica desligado. Para trocar a senha, mude ali e ligue o app de novo: quem estava dentro precisa entrar outra vez.
+
+O configurador muda o banco direto. Ele não avisa ninguém, não refaz o contrato em PDF e não refaz contas já criadas. Para o dia a dia, use as telas do gestor.
 
 ### O gestor esqueceu a senha
 

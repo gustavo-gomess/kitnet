@@ -5,6 +5,7 @@ import { Carregando, Confirmar, Tela, marcarPosicao, trocarPor } from './ui.jsx'
 import * as P from './publico.jsx';
 import * as I from './inquilino.jsx';
 import * as G from './gestor.jsx';
+import * as A from './admin.jsx';
 import './estilo.css';
 
 const ler = () => location.hash.replace(/^#\/?/, '').split('/');
@@ -15,7 +16,7 @@ function App() {
   const [erro, setErro] = useState('');
   const [caiu, setCaiu] = useState(false);
   const gestor = useRef(false);
-  gestor.current = s?.eu?.papel === 'gestor';
+  gestor.current = ['gestor', 'admin'].includes(s?.eu?.papel);
   const buscar = useCallback(() => api('/eu').then((x) => { setS(x); setErro(''); }, (e) => setErro(e.message)), []);
   useEffect(() => { buscar(); const f = () => { marcarPosicao(gestor.current); setRota(ler()); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [buscar]);
   // A sessão acabou (senha trocada em outro aparelho, por exemplo): sem isto, toda tela mostraria só um erro.
@@ -31,6 +32,10 @@ function App() {
     const aba = { unidades: 1, editar: 1, locacoes: 2, locacao: 2, mais: 3, chamados: 3, luz: 3, relatorio: 3, evolucao: 3, dados: 3, modelos: 3, senha: 3, avisos: 3, lercontrato: 2, lerrenovacao: 2, arquivo: b === 'problema' ? 0 : 2 }[tela] ?? 0;
     return <div className="com-abas">{telas[tela] ?? <G.Painel eu={eu} />}
       <nav>{[['#/', 'Início'], ['#/unidades', 'Unidades'], ['#/locacoes', 'Aluguéis'], ['#/mais', 'Mais']].map(([h, t], i) => <a key={h} href={h} aria-current={i === aba ? 'page' : undefined}>{t}</a>)}</nav></div>;
+  }
+  if (eu?.papel === 'admin') {
+    const telas = { tabela: <A.Tabela key={a} tabela={a} />, registro: <A.Registro key={`${a}-${b}`} tabela={a} id={b} />, locacao: <A.Registro key={a} tabela="locacoes" id={a} />, unidades: <G.Unidades voltar="#/" />, editar: <G.EditarUnidade key={a} id={a} nova={b === 'salva'} />, dados: <G.Dados key="d" titulo="Dados do dono e Pix" />, modelos: <G.Dados key="m" modelos /> };
+    return telas[tela] ?? <A.Inicio sair={sair} />;
   }
   const abertas = { ver: a ? <P.Lista key={a} tipo={a} eu={eu} /> : <P.Escolher eu={eu} />, unidade: <P.Unidade key={a} id={a} eu={eu} />, conta: <P.Conta unidade={a} aoEntrar={buscar} />, entrar: <P.Entrar unidade={a} dono={dono} aoEntrar={buscar} /> };
   if (!eu) return abertas[tela] ?? (caiu ? <P.Entrar dono={dono} aoEntrar={buscar} caiu /> : <P.Escolher />);
