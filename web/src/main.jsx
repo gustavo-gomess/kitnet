@@ -30,7 +30,7 @@ function App() {
   const sair = async () => { await api('/sair', { corpo: {} }).catch(() => {}); await buscar(); setCaiu(false); trocarPor('#/ver'); };
 
   // Primeiro acesso de quem cuida: o guia abre no lugar do início.
-  const guia = (['gestor', 'admin'].includes(eu?.papel)) && (tela === 'guia' || (!eu.guia && !tela)) && <Guia key={a ?? 1} eu={eu} n={Number(a) || 1} mudou={buscar} />;
+  const guia = (['gestor', 'admin'].includes(eu?.papel)) && (tela === 'guia' || (!eu.guia && !tela)) && <Guia key={a ?? 0} eu={eu} n={Number(a) || Number(eu.guia) || 1} mudou={buscar} />;
   if (guia) return guia;
   const faixa = eu?.guia && eu.guia !== 'fim' && ['', 'dados', 'unidades', 'editar'].includes(tela) && <FaixaDoGuia eu={eu} />;
   if (eu?.papel === 'gestor') {

@@ -27,11 +27,15 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Renova o contrato pelo app: 60 dias antes do fim, a pessoa diz se quer continuar. O gestor escolhe prazo e valor, ela assina como no primeiro contrato, e o valor novo vale a partir do novo prazo
 - Marca que já devolveu o caução de quem saiu
 - Baixa o relatório do mês para a contadora em PDF ou planilha
-- Acompanha a evolução em Mais > Evolução dos aluguéis: recebido por mês e por unidade, quantas estão alugadas, o que falta receber e contratos no fim do prazo. Também em PDF
+- Acompanha tudo no menu **Gestão**, com filtro de kitnets e boxes: recebido por mês, quem paga em dia, quem está atrasado, o que está vazio, recebido por unidade e aluguéis dos próximos 6 meses. Também em PDF
+- No primeiro acesso, segue um guia passo a passo: preenche os dados, cadastra unidades e treina um pedido e um pagamento de exemplo. Dá para parar, continuar e rever em Mais > Aprender a usar o app
+- Traz para o app quem já mora lá: ao começar o aluguel, marca que os aluguéis antigos e o caução já foram pagos
+- Vê em Gestão o que já funciona e o que pode vir em uma próxima etapa
 - Troca a própria senha em Mais > Trocar minha senha
 
 **Administrador** (quem cuida do app, separado do gestor)
-- Entra pela mesma tela e vê só o configurador
+- Entra pela mesma tela e vê o configurador, com um guia curto no primeiro acesso
+- Acompanha os mesmos gráficos do gestor, só para olhar
 - Corrige os registros do banco: usuários, aluguéis e pedidos, cobranças, leituras de luz, renovações e problemas
 - Muda unidades, dados do dono, Pix e texto dos contratos, com as mesmas telas do gestor
 - Cria uma senha nova para gestor ou inquilino
@@ -60,7 +64,7 @@ O banco local é um Postgres embutido, gravado em `dados/`. Não precisa instala
 ## Como é por dentro
 
 ```
-web/       telas (React). publico, inquilino, gestor e admin ficam em web/src
+web/       telas (React). publico, inquilino, gestor, gestao (gráficos), guia e admin ficam em web/src
 server/    app.js (rotas), admin.js (configurador), calculos.js (contas, usadas também na tela do gestor), contrato.js (PDFs), pix.js, asaas.js, whatsapp.js, schema.sql
 testes/    npm test, e o "celular" usado pelo agente de teste
 .claude/agents/   os dois agentes
@@ -80,8 +84,17 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - Renovação: o novo prazo começa quando o atual termina. Se ele já terminou, começa no próximo vencimento. A multa por sair antes passa a contar só o novo prazo e nunca passa da cheia.
 - Na kitnet, o caução é de no máximo 3 aluguéis.
 - Luz: cada unidade pode ter uma cota de kWh por mês incluída. Vale a cota que estava na unidade quando o contrato foi criado; mudar a unidade depois não altera contratos já feitos. O que passar é cobrado à parte, no vencimento do próximo aluguel que ainda não tem conta de luz e que esteja a 5 dias ou mais. Cota não usada não acumula.
+- Gráfico de pagamentos em dia: aluguel e luz, pelo mês em que a conta venceu. O gráfico de recebido usa o dia em que o dinheiro entrou, como o relatório da contadora.
+- Próximos 6 meses: o que vence dentro do prazo do contrato aparece separado do que depende de a pessoa continuar. Quem disse que vai sair não entra na segunda parte.
 - Caução não entra como receita. O que for descontado dele na saída entra.
 - Se o pedido não é aprovado, os documentos são apagados.
+
+## Próxima etapa
+
+Ficou fora da primeira entrega, e o app mostra isso ao gestor em Gestão > O que já funciona e o que pode vir depois:
+
+- **Já preparado no código, falta contratar e ligar:** pagamento confirmado sozinho (Asaas) e avisos automáticos (WhatsApp).
+- **A desenvolver:** gastos e lucro, assinatura dentro do app, reajuste por índice e acessos separados para zelador e contadora.
 
 ## Suposições a confirmar com o cliente
 
@@ -174,3 +187,5 @@ No Claude Code, dentro desta pasta: *"Use o construtor para fazer X e depois o i
 ## Segurança
 
 Este repositório é público. Senhas, chaves, documentos e dados de pessoas ficam fora dele (`.env` e `dados/` são ignorados pelo Git).
+
+O app conta para a pessoa o que faz com os dados dela, na tela "O que fazemos com seus dados". Se isso mudar no servidor, mude o texto em `web/src/publico.jsx`. Um advogado deve conferir esse texto junto com os contratos.

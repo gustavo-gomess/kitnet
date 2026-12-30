@@ -71,5 +71,5 @@ nav { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: re
 .avanco { height: 8px; margin: 0 0 16px; border-radius: 4px; background: #dcd9ce; overflow: hidden; } .avanco i { display: block; height: 100%; background: var(--verde); }
 .exemplo { margin: 16px 0; padding: 12px 14px; border: 2px dashed #8b948f; border-radius: 16px; } .exemplo > small { font-weight: 650; } .exemplo .cartao { margin: 10px 0; }
 .onde { display: grid; grid-template-columns: repeat(5, 1fr); margin: 8px 0 16px; border: 1px solid var(--linha); border-radius: 12px; background: #fff; overflow: hidden; } .onde span { display: grid; place-items: center; min-height: 48px; font-size: min(15px, 3.6vw); color: var(--quieto); } .onde .aqui { background: var(--verde); color: #fff; font-weight: 700; }
-.feito::before { content: '✓ '; color: var(--verde); font-weight: 700; } .afazer::before { content: '○ '; }
+.lista li.feito { justify-content: flex-start; } .feito::before { content: '✓ '; color: var(--verde); font-weight: 700; } .afazer::before { content: '○ '; }
 .lista li.afazer:has(a) { padding-left: 16px; gap: 0; }

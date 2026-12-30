@@ -123,7 +123,7 @@ function FormUnidade({ u, nova, recarregar }) {
       <Campo rotulo="Nome" placeholder="Exemplo: Kitnet 1" {...c('nome')} />
       <Campo rotulo="Como é" linhas={3} placeholder="Tamanho, andar, o que está incluso" {...c('descricao')} />
       <Valor rotulo="Aluguel por mês (R$)" placeholder="800,00" {...c('valor')} />
-      <Valor rotulo="Caução (R$)" ajuda={f.tipo === 'kitnet' ? 'No máximo 3 aluguéis.' : ''} placeholder="800,00" {...c('caucao')} />
+      <Valor rotulo="Caução (R$)" ajuda={`Dinheiro que você guarda e devolve quando a pessoa sair.${f.tipo === 'kitnet' ? ' No máximo 3 aluguéis.' : ''} Deixe vazio se não cobra.`} placeholder="Sem caução" {...c('caucao')} />
       <Campo rotulo="Luz incluída por mês (kWh)" ajuda="O que passar disso é cobrado à parte. Deixe vazio se não cobra luz. Mudar aqui não altera contratos já feitos." inputMode="numeric" placeholder="100" {...c('cota')} />
       <label className="marca"><input type="checkbox" checked={f.oculta} onChange={(e) => setF({ ...f, oculta: e.target.checked })} /> Esconder dos interessados (em reforma, por exemplo)</label>
       <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao><Erro>{a.erro}</Erro></form>
@@ -135,18 +135,22 @@ export function Locacoes() {
   const [d, r, erro] = useDados('/locacoes');
   if (!d) return <Tela titulo="Aluguéis"><Carregando erro={erro} tentar={r} /></Tela>;
   const grupo = (t, l, junto) => l.length > 0 && <><h2>{t}</h2><ul className="lista">{l.map((x) => <li key={x.id}><a href={`#/locacao/${x.id}`}><span>{x.inquilino}<small>{x.unidade}{!junto && `. ${nomeSituacao(x)}`}</small></span><b>›</b></a></li>)}</ul></>;
-  return <Tela titulo="Aluguéis">{!d.length && <p>Nenhum pedido ainda. Mande o endereço do app para os interessados.</p>}
+  return <Tela titulo="Aluguéis">{!d.length && <><p>Nenhum pedido ainda. Mande o endereço do app para os interessados.</p><Convidar /></>}
     {grupo('Pedidos', d.filter((x) => ['analise', 'assinar', 'conferir'].includes(x.situacao)))}{grupo('Alugados', d.filter((x) => x.situacao === 'ativa'), true)}{grupo('Antigos', d.filter((x) => ['recusada', 'encerrada'].includes(x.situacao)))}</Tela>;
 }
 
+export const Convidar = () => <a className="botao zap" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`Oi! Veja as kitnets e os boxes para alugar e faça seu pedido por aqui: ${location.origin}`)}`}>Mandar pelo WhatsApp</a>;
+
 // Contrato com início antigo (quem já mora lá) nasce com aluguéis vencidos. Avisa antes de criar.
+const quantosVencidos = (inicio) => mesesDeAluguel(inicio, somaDias(hoje(), -1)).length;
 function Vencidos({ inicio }) {
-  const n = mesesDeAluguel(inicio, somaDias(hoje(), -1)).length;
+  const n = quantosVencidos(inicio);
   return n > 0 && <p className="caixa atencao">O início é {dataBR(inicio)}. {n === 1 ? '1 aluguel já venceu e vai aparecer como atrasado' : `${n} aluguéis já venceram e vão aparecer como atrasados`} quando o aluguel começar.</p>;
 }
 const NOME_DOC = { frente: 'Documento (frente)', verso: 'Documento (verso)', renda: 'Comprovante de renda' };
 export function Locacao({ id }) {
   const [l, r, erro] = useDados(`/locacoes/${id}`);
+  const [jaPagos, setJaPagos] = useState(false);
   if (!l) return <Tela voltar="#/locacoes"><Carregando erro={erro} tentar={r} /></Tela>;
   const post = (c, corpo = {}) => api(`/locacoes/${id}/${c}`, { corpo }).then(r);
   return <Tela titulo={l.inquilino} voltar="#/locacoes">
@@ -162,7 +166,7 @@ export function Locacao({ id }) {
     {l.situacao === 'conferir' && <><h2>Confira o contrato</h2>{l.assinado_papel ? <><p>A pessoa assinou no papel. Confira a foto e comece o aluguel.</p><a className="botao claro" href={`#/arquivo/${l.assinado_id}/papel`}>Ver a foto do contrato</a></> : <>
       <a className="botao claro" href={`/api/arquivos/${l.assinado_id}?baixar=1`} download>1. Baixar contrato assinado</a><a className="botao claro" href="https://validar.iti.gov.br" target="_blank" rel="noreferrer">2. Conferir no site do Gov.br</a><a className="botao claro" href="https://assinador.iti.br" target="_blank" rel="noreferrer">3. Assinar também no Gov.br</a>
       <Enviar tipo="claro" caminho={`/locacoes/${id}/final`} aoEnviar={r}>{l.final_id ? '4. Contrato final enviado. Trocar' : '4. Enviar com as duas assinaturas'}</Enviar></>}
-      <Confirmar tipo="" botao={l.assinado_papel ? 'Começar o aluguel' : '5. Começar o aluguel'} pergunta={l.final_id || l.assinado_papel ? 'Contrato conferido? As cobranças vão começar.' : 'Você ainda não enviou o contrato com a sua assinatura. Começar mesmo assim?'} sim="Sim, começar" acao={() => post('ativar')}><Vencidos inicio={l.inicio} /></Confirmar>
+      <Confirmar tipo="" botao={l.assinado_papel ? 'Começar o aluguel' : '5. Começar o aluguel'} pergunta={l.final_id || l.assinado_papel ? 'Contrato conferido? As cobranças vão começar.' : 'Você ainda não enviou o contrato com a sua assinatura. Começar mesmo assim?'} sim="Sim, começar" acao={() => post('ativar', { ja_pagos: jaPagos })}>{quantosVencidos(l.inicio) > 0 && <><label className="marca"><input type="checkbox" checked={jaPagos} onChange={(e) => setJaPagos(e.target.checked)} /> A pessoa já mora aqui e já pagou {l.caucao_centavos > 0 ? 'o caução e os aluguéis' : 'os aluguéis'} até hoje</label>{jaPagos ? <p>O app marca tudo como recebido no dia do vencimento.</p> : <Vencidos inicio={l.inicio} />}</>}</Confirmar>
       <Devolver post={post} /></>}
     {['analise', 'assinar', 'conferir'].includes(l.situacao) && <Recusar post={post} />}
     {['ativa', 'encerrada'].includes(l.situacao) && <Ativa l={l} feito={r} />}
@@ -215,7 +219,7 @@ function Aprovar({ l, feito }) {
       <Campo rotulo="Começa em" ajuda="O aluguel vence todo mês neste mesmo dia." type="date" {...c('inicio')} />
       <Campo rotulo="Por quantos meses" inputMode="numeric" {...c('meses')} />
       <Valor rotulo="Aluguel por mês (R$)" {...c('valor')} /><Valor rotulo="Caução (R$)" {...c('caucao')} />
-      <Valor rotulo="Multa cheia por sair antes (R$)" ajuda="O app cobra só a parte dos dias que faltarem." {...c('multa')} />
+      <Valor rotulo="Multa cheia por sair antes (R$)" ajuda="O app cobra só a parte dos dias que faltarem. Exemplo: multa de 800,00 e metade do prazo pela frente, cobra 400,00." {...c('multa')} />
       <Botao type="submit" ocupado={a.ocupado}>{l.situacao === 'analise' ? 'Aprovar e criar contrato' : 'Criar o contrato de novo'}</Botao><Erro>{a.erro}</Erro></form></>;
 }
 

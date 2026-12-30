@@ -451,3 +451,32 @@ test('protege o app: cabeçalhos de segurança e freio para robôs', async () =>
     assert.equal((await criar()).status, 429);
   } finally { outro.closeAllConnections(); outro.close(); }
 });
+
+test('quem já morava lá entra sem aparecer como atrasado', async () => {
+  const db2 = await abrirBanco({ url: '', pasta: 'memory://' });
+  const srv2 = criarApp(db2).app.listen(0), antes = url;
+  try {
+    url = `http://localhost:${srv2.address().port}/api`;
+    await garantirGestor(db2, { celular: '11900000001', senha: '123456' });
+    const dono = pessoa(), rui = pessoa();
+    await dono('POST', '/entrar', { celular: '11900000001', senha: '123456' });
+    await dono('PUT', '/ajustes', { nome: 'João Ação', documento: '529.982.247-25' });
+    const u = (await dono('POST', '/unidades', { tipo: 'box', nome: 'B1', valor_centavos: 20000, caucao_centavos: 20000 })).j;
+    await rui('POST', '/conta', { nome: 'Rui Teste', celular: '11933333333', senha: '333333' });
+    const { id } = (await rui('POST', '/locacoes', { unidade_id: u.id })).j;
+    await rui('PUT', `/locacoes/${id}/cpf`, { cpf: '11144477735' });
+    for (const d of ['frente', 'verso']) await rui('PUT', `/locacoes/${id}/documentos/${d}`, JPG);
+    await rui('POST', `/locacoes/${id}/enviar`, {});
+    const inicio = somaMeses(somaDias(hoje(), -10), -4);
+    await dono('POST', `/locacoes/${id}/aprovar`, { inicio, meses: 12, valor_centavos: 20000, caucao_centavos: 20000, multa_centavos: 20000 });
+    await dono('PUT', `/locacoes/${id}/assinado`, JPG);
+    assert.equal((await rui('POST', `/locacoes/${id}/ativar`, { ja_pagos: true })).status, 403);
+    assert.equal((await dono('POST', `/locacoes/${id}/ativar`, { ja_pagos: true })).status, 200);
+    const { cobrancas } = (await dono('GET', `/locacoes/${id}`)).j;
+    const pagas = cobrancas.filter((c) => c.situacao === 'paga');
+    assert.deepEqual([pagas.filter((c) => c.tipo === 'caucao').length, pagas.filter((c) => c.tipo === 'aluguel').length], [1, 4]);
+    assert.ok(pagas.every((c) => c.paga_em === c.vencimento && c.valor_pago_centavos === c.valor_centavos));
+    assert.ok(cobrancas.some((c) => c.situacao === 'aberta'), 'o próximo aluguel continua em aberto');
+    assert.equal((await dono('GET', '/painel')).j.atrasado, 0);
+  } finally { url = antes; srv2.closeAllConnections(); srv2.close(); await db2.fechar(); }
+});

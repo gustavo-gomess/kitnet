@@ -1,6 +1,7 @@
 // Guia de primeiro acesso: um assunto por tela. Ensina, deixa treinar em um exemplo e leva para a tela de verdade.
 import { useEffect, useState } from 'react';
 import { api, dataBR, hoje } from './api.js';
+import { Convidar } from './gestor.jsx';
 import { Botao, Erro, Tela, ir, trocarPor, useAcao, useDados } from './ui.jsx';
 
 const MENU = ['Início', 'Unidades', 'Aluguéis', 'Gestão', 'Mais'];
@@ -27,7 +28,6 @@ function TreinoPedido() {
 }
 
 const Feito = ({ ok, children }) => <li className={ok ? 'feito' : 'afazer'}>{children}</li>;
-const convite = () => `Oi! Veja as kitnets e os boxes para alugar e faça seu pedido por aqui: ${location.origin}`;
 
 const PASSOS_GESTOR = [
   { titulo: (d) => (d.eu.nome === 'Gestor' ? 'Boas-vindas!' : `Boas-vindas, ${d.eu.nome.split(' ')[0]}!`), sim: 'Começar', tela: () => <>
@@ -48,7 +48,7 @@ const PASSOS_GESTOR = [
   { titulo: () => 'Quando alguém quer alugar', tela: () => <>
     <p>A pessoa faz o pedido pelo celular dela. Você recebe aqui e decide.</p><TreinoPedido /><Onde aba={0} />
     <details><summary>E quem já mora aí?</summary><p>A pessoa faz o mesmo caminho, e você aprova com os dados do contrato dela.</p>
-      <p>Se você colocar o início antigo, os aluguéis que já passaram aparecem como atrasados. Abra a pessoa em Aluguéis e marque cada um como recebido, no dia em que foi pago. Faça o mesmo com o caução.</p></details></> },
+      <p>Use a data de início verdadeira. Na hora de começar o aluguel, marque "A pessoa já mora aqui e já pagou". Os aluguéis antigos entram como recebidos, e nada aparece como atrasado.</p></details></> },
   { titulo: () => 'Receber o aluguel', tela: () => <>
     <p>A pessoa paga por Pix e avisa no app. O app não vê o seu banco, então <b>é você quem confirma</b>.</p><TreinoPagamento /><Onde aba={0} />
     <p>Faltando 5 dias para vencer, a conta aparece no Início, com um botão para lembrar a pessoa pelo WhatsApp.</p></> },
@@ -64,7 +64,7 @@ const PASSOS_GESTOR = [
     <ul className="lista"><Feito ok={!d.faltam.length}>{d.faltam.length ? <a href="#/dados"><span>Preencher: {d.faltam.join(', ')}</span><b>›</b></a> : 'Dados e Pix preenchidos'}</Feito>
       <Feito ok={d.unidades.length > 0}>{d.unidades.length ? 'Unidades cadastradas' : <a href="#/editar/nova"><span>Cadastrar a primeira unidade</span><b>›</b></a>}</Feito></ul>
     {!d.faltam.length && d.unidades.length > 0 && <><h2>Agora, chame as pessoas</h2><p>Mande o endereço do app para quem quer alugar e para quem já mora aí.</p>
-    <a className="botao zap" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(convite())}`}>Mandar pelo WhatsApp</a></>}
+    <Convidar /></>}
     <h2>No dia a dia</h2><p>Abra o <b>Início</b>: ele mostra só o que você precisa resolver. Para ver este guia de novo, vá em <b>Mais</b> e toque em "Aprender a usar o app".</p></> },
 ];
 

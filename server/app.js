@@ -385,6 +385,8 @@ export function criarApp(db) {
       if (l.caucao_centavos > 0) await fn("insert into cobrancas (locacao_id,tipo,descricao,vencimento,valor_centavos) values ($1,'caucao','Caução',$2,$3)", [l.id, l.inicio, l.caucao_centavos]);
     });
     await gerarCobrancas();
+    // Quem já morava lá antes do app: o que venceu até ontem já tinha sido pago.
+    if (req.body.ja_pagos === true) await q("update cobrancas set situacao='paga', paga_em=vencimento, valor_pago_centavos=valor_centavos, forma='pago antes do app' where locacao_id=$1 and tipo in ('aluguel','caucao') and situacao='aberta' and vencimento < $2", [l.id, calc.hoje()]);
     await contar(l, 'contrato_confirmado', undefined, [calc.dataBR(calc.somaMeses(l.inicio, l.meses))]);
     res.json({ ok: true });
   });
@@ -871,7 +873,7 @@ export function criarApp(db) {
       if (k === 'nome') exige(v || !antes.nome, 'Escreva seu nome completo. Ele aparece no contrato.', 400, k);
       if (k === 'documento') {
         const n = numeros(v);
-        exige(v ? calc.cpfValido(n) || n.length === 14 : !antes.documento, 'Confira o CPF ou CNPJ. O CPF tem 11 números e o CNPJ tem 14.', 400, k);
+        exige(v ? calc.cpfValido(n) || n.length === 14 : !antes.documento, n.length === 11 ? 'Esse CPF não está certo. Confira os números.' : 'Confira o CPF ou CNPJ. O CPF tem 11 números e o CNPJ tem 14.', 400, k);
         v = n.length === 14 ? n.replace(/(..)(...)(...)(....)(..)/, '$1.$2.$3/$4-$5') : n.replace(/(...)(...)(...)(..)/, '$1.$2.$3-$4'); // sai assim no contrato
       }
       if (k === 'whatsapp' && v) { v = sem55(numeros(v)); exige(/^\d{10,11}$/.test(v), 'Confira o WhatsApp. Escreva o DDD e o número. Exemplo: 11 90000-0001.', 400, k); }
