@@ -146,3 +146,14 @@ test('recibo: só de conta paga, com multa, diferença e caução explicados', a
   assert.match(texto({ tipo: 'caucao', descricao: 'Caução' }), /^Recibo de caução[^]*não é aluguel/);
   assert.match(texto({ forma: 'pago antes do app' }), /antes do uso do app/);
 });
+
+test('senha: o inquilino troca a própria', async () => {
+  const outro = pessoa(), celular = '11922222222';
+  await outro('POST', '/entrar', { celular, senha: '222222' });
+  assert.deepEqual((await beto('PUT', '/senha', { atual: '000000', nova: '444444' })).j.campo, 'atual');
+  assert.equal((await beto('PUT', '/senha', { atual: '222222', nova: '444444' })).status, 200);
+  assert.equal((await beto('GET', '/locacoes')).status, 200, 'quem trocou continua dentro');
+  assert.equal((await outro('GET', '/locacoes')).status, 401, 'o outro aparelho cai');
+  assert.equal((await ninguem('POST', '/entrar', { celular, senha: '222222' })).status, 401);
+  assert.equal((await maria('GET', '/locacoes')).status, 200, 'a senha dos outros não muda');
+});

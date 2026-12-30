@@ -345,14 +345,15 @@ export function Avisos() {
   </Tela>;
 }
 
-export function TrocarSenha() {
+// O inquilino usa a mesma tela, com "voltar" para o início dele.
+export function TrocarSenha({ voltar = '#/mais', ajuda }) {
   const [f, setF] = useState({ atual: '', nova: '' });
   const [pronto, setPronto] = useState(false);
   const a = useAcao();
-  if (pronto) return <Tela titulo="Senha trocada" voltar="#/mais"><p>Use a senha nova na próxima vez que entrar. Se o app estava aberto em outro aparelho, lá será preciso entrar de novo.</p><a className="botao" href="#/">Voltar para o início</a></Tela>;
-  return <Tela titulo="Trocar minha senha" voltar="#/mais">
+  if (pronto) return <Tela titulo="Senha trocada" voltar={voltar}><p>Use a senha nova na próxima vez que entrar. Se o app estava aberto em outro aparelho, lá será preciso entrar de novo.</p><a className="botao" href="#/">Voltar para o início</a></Tela>;
+  return <Tela titulo="Trocar minha senha" voltar={voltar}>
     <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { await api('/senha', { metodo: 'PUT', corpo: f }); setPronto(true); }); }}>
-      <CampoSenha rotulo="Sua senha atual" autoComplete="current-password" erro={a.erroDe('atual')} value={f.atual} mudar={(atual) => setF({ ...f, atual })} />
+      <CampoSenha rotulo="Sua senha atual" ajuda={ajuda} autoComplete="current-password" erro={a.erroDe('atual')} value={f.atual} mudar={(atual) => setF({ ...f, atual })} />
       <CampoSenha rotulo="Senha nova, de 6 números" ajuda="Anote em um lugar seguro." autoComplete="new-password" erro={a.erroDe('nova')} value={f.nova} mudar={(nova) => setF({ ...f, nova })} />
       <Botao type="submit" ocupado={a.ocupado}>Trocar a senha</Botao><Erro>{a.erroGeral}</Erro>
     </form>

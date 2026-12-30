@@ -14,6 +14,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Vê por que a luz veio a mais: quanto usou, quanto está incluído e a conta
 - Avisa um problema com foto e acompanha a resposta
 - Vê quanto pagaria se saísse antes do prazo
+- Troca a própria senha, no fim da tela de início
 
 **Gestor**
 - Tela inicial com o que resolver hoje: pedidos, pagamentos e problemas
