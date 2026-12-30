@@ -102,6 +102,7 @@ Ficou fora da primeira entrega, e o app mostra isso ao gestor em Gestão > O que
 
 - Prazo sugerido de 6 meses e multa cheia igual ao caução. O gestor pode mudar em cada contrato.
 - O gestor aprova todo pedido, inclusive de box.
+- Kitnet com o prazo vencido: o app avisa a pessoa que ela precisa avisar o dono por escrito 30 dias antes de sair, ou ele pode cobrar um mês de aluguel (Lei 8.245, art. 6º). O app só informa, não cobra. O advogado precisa conferir esse texto e dizer se uma mensagem de WhatsApp vale como aviso por escrito. No box, a pessoa combina o dia com o dono.
 - Kitnet pede RG ou CNH e comprovante de renda. Box pede só RG ou CNH.
 - Cada kitnet com cota de luz tem um medidor próprio. Sem ele não dá para saber quem usou o quê.
 - Água não é cobrada à parte.

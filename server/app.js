@@ -251,6 +251,7 @@ export function criarApp(db) {
       ...l, unidade_endereco: undefined, assinado_papel: Boolean(assinado?.mime.startsWith('image/')), documentos, reclamacoes, leituras, documentos_pedidos: DOCUMENTOS[l.tipo],
       fim,
       cobrancas: cobrancas.map((c) => ({ ...verCobranca(c), luz: leituras.find((x) => x.cobranca_id === c.id) })),
+      avisar_30: ativa && calc.avisarTrintaDias(l),
       saida_hoje: l.situacao === 'ativa' ? calc.multaSaida(l, calc.hoje()).valor : null,
     };
   }

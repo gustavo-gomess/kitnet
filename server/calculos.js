@@ -52,6 +52,9 @@ export function mesesAteRenovar({ inicio, meses }, dia = hoje()) {
   return meses;
 }
 
+// Depois do prazo não há multa, mas a lei pede aviso por escrito 30 dias antes (Lei 8.245, art. 6º). Só na kitnet, que é moradia.
+export const avisarTrintaDias = ({ tipo, inicio, meses }, dia = hoje()) => tipo === 'kitnet' && somaMeses(inicio, meses) < dia;
+
 // Multa por sair antes: proporcional aos dias que faltam (Lei 8.245, art. 4º).
 // Em contrato renovado, vale o prazo novo. A multa nunca passa da cheia.
 export function multaSaida({ inicio, meses, multa_centavos, meses_antes = 0 }, saida) {

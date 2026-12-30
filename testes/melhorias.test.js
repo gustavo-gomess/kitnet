@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { abrirBanco } from '../server/db.js';
 import { criarApp } from '../server/app.js';
 import { basico } from '../server/dados-exemplo.js';
-import { hoje, somaDias, somaMeses } from '../server/calculos.js';
+import { avisarTrintaDias, hoje, somaDias, somaMeses } from '../server/calculos.js';
 
 let db, srv, url;
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
@@ -105,4 +105,20 @@ test('foto da unidade: trocar apaga a anterior', async () => {
   assert.equal((await gestor('PUT', '/unidades/3/foto', PDF)).status, 400);
   assert.equal(await quantos('arquivos'), total, 'erro não deixa arquivo solto');
   await soGestor('PUT', '/unidades/3/foto', JPG);
+});
+
+test('sair depois do prazo: a kitnet precisa avisar 30 dias antes, o box não', async () => {
+  const l = { tipo: 'kitnet', inicio: '2026-01-10', meses: 6 };
+  assert.deepEqual(['2026-07-09', '2026-07-10', '2026-07-11'].map((d) => avisarTrintaDias(l, d)), [false, false, true]);
+  assert.equal(avisarTrintaDias({ ...l, tipo: 'box' }, '2026-12-01'), false);
+  const ver = async () => { const x = await locacao(1, maria); return [x.avisar_30, x.saida_hoje]; };
+  assert.equal((await ver())[0], false, 'dentro do prazo vale a multa');
+  await db.q('update locacoes set meses = 2 where id = 1');
+  assert.deepEqual(await ver(), [true, 0]);
+  const conta = (await gestor('GET', '/locacoes/1/saida')).j;
+  assert.ok(!conta.debitos.some((d) => /multa|aviso/i.test(d.texto)), 'o app não cobra o aviso sozinho');
+  await db.q("update unidades set tipo = 'box' where id = 1");
+  assert.equal((await ver())[0], false);
+  await db.q("update unidades set tipo = 'kitnet' where id = 1");
+  await db.q('update locacoes set meses = 6 where id = 1');
 });
