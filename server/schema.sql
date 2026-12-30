@@ -195,6 +195,8 @@ create table if not exists fotos_vistoria (
 );
 -- Dia do mês em que o aluguel vence. Vazio: no mesmo dia em que o aluguel começou. O mês usado não muda.
 alter table locacoes add column if not exists dia_vencimento int check (dia_vencimento between 1 and 28);
+-- O gestor encerrou um pedido que a pessoa não terminou de enviar. Não é o mesmo que não aprovar.
+alter table locacoes add column if not exists pela_metade boolean not null default false;
 -- Gastos do dono. Sem unidade: gasto geral, que o app não divide entre as unidades.
 create table if not exists gastos (
   id serial primary key,

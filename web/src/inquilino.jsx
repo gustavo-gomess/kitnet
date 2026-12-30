@@ -107,11 +107,11 @@ const NOME = { aluguel: 'o aluguel', luz: 'a luz', caucao: 'o caução', acerto:
 
 const linkComprovante = (c, l) => `#/comprovante/${l.id}/${c.id}`;
 const Conta = ({ c, l }) => c.informada_em ? <div className="cartao"><b>{c.descricao}: {reais(c.valor_hoje)}</b><p>Você já avisou que pagou. Não precisa pagar de novo. Falta só o dono confirmar.</p><a className="botao link" href={linkComprovante(c, l)}>{c.comprovante_id ? 'Ver ou trocar o comprovante' : 'Mandar o comprovante (se quiser)'}</a></div> : <div className={`conta ${c.faltam < 0 ? 'ruim' : c.faltam <= 5 ? 'perto' : ''}`}>
-  {c.nao_caiu_em && <p><b>O dono não achou este pagamento.</b> Confira no seu banco. Se você já pagou, mande o comprovante.</p>}
-  {c.nao_caiu_em && <a className="botao claro" href={linkComprovante(c, l)}>Já paguei, mandar o comprovante</a>}
   <span><b>{c.descricao}</b></span><strong>{reais(c.valor_hoje)}</strong>
   <span>{quando(c)}{c.valor_hoje > c.valor_centavos && ' (com multa e juros)'}</span>{c.luz && <ContaLuz luz={c.luz} />}
-  <a className={`botao ${c.faltam > 5 ? 'claro' : ''}`} href={`#/pagar/${l.id}/${c.id}`}>Pagar {NOME[c.tipo]}</a>
+  {c.nao_caiu_em ? <><p><b>O dono não achou este pagamento.</b> Confira no seu banco. Se você já pagou, mande o comprovante.</p>
+    <a className="botao" href={linkComprovante(c, l)}>Já paguei, mandar o comprovante</a><a className="botao claro" href={`#/pagar/${l.id}/${c.id}`}>Ainda não paguei</a></>
+    : <a className={`botao ${c.faltam > 5 ? 'claro' : ''}`} href={`#/pagar/${l.id}/${c.id}`}>Pagar {NOME[c.tipo]}</a>}
 </div>;
 
 function useLocacao(id) {
@@ -228,8 +228,11 @@ export function LerContrato({ id, pai = '#/', renovar }) {
 // O comprovante é opcional: sem ele, o dono confere no banco como sempre.
 // Se o dono disse que não achou o dinheiro, o comprovante de antes não conta mais: é preciso mandar outro.
 const mandou = (c) => c.comprovante_id && !c.nao_caiu_em;
-const Comprovante = ({ c, feito }) => <>{mandou(c) && <><p className="bom">Comprovante enviado. O dono já pode ver.</p><a className="botao link" href={`/api/arquivos/${c.comprovante_id}?baixar=1`} download>Baixar o que você mandou</a></>}
-  <Enviar tipo="claro" caminho={`/cobrancas/${c.id}/comprovante`} aoEnviar={feito}>{mandou(c) ? 'Trocar o comprovante' : 'Mandar o comprovante'}</Enviar></>;
+function Comprovante({ c, feito }) {
+  const [trocou, setTrocou] = useState(false);
+  return <>{mandou(c) && <><p className="bom" role="status">{trocou ? 'Comprovante trocado. O dono já pode ver o novo.' : 'Comprovante enviado. O dono já pode ver.'}</p><a className="botao link" href={`/api/arquivos/${c.comprovante_id}?baixar=1`} download>Baixar o que você mandou</a></>}
+    <Enviar tipo="claro" caminho={`/cobrancas/${c.id}/comprovante`} aoEnviar={async () => { setTrocou(Boolean(mandou(c))); await feito(); }}>{mandou(c) ? 'Trocar o comprovante' : 'Mandar o comprovante'}</Enviar></>;
+}
 export function MandarComprovante({ id }) {
   const [d, r, erro] = useDados(`/cobrancas/${id}/pagar`);
   if (!d) return <Tela titulo="Comprovante" voltar="#/"><Carregando erro={erro} tentar={r} /></Tela>;

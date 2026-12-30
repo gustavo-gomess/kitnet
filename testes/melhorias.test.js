@@ -83,6 +83,7 @@ test('documentos antigos: só o gestor apaga, e só de quem já saiu', async () 
   assert.equal((await gestor('POST', `/locacoes/${id}/cancelar`, {})).status, 200);
   assert.equal(await existe(doc.arquivo_id), 0);
   assert.match((await locacao(id, beto)).motivo, /pela metade/);
+  assert.equal((await locacao(id)).pela_metade, true, 'encerrar pela metade não é o mesmo que não aprovar');
 
   // aluguel encerrado (locação 2): apaga os documentos e mantém o resto
   await gestor('PUT', '/locacoes/2/assinado', PDF);
@@ -178,6 +179,9 @@ test('comprovante: opcional, trocar apaga o anterior, e serve quando o dinheiro 
   assert.deepEqual([await existe(um), await existe(dois)], [0, 1]);
   assert.equal((await gestor('GET', `/arquivos/${dois}`)).status, 200);
   for (const p of [beto, ninguem]) assert.equal((await p('GET', `/arquivos/${dois}`)).status, 404);
+  const deQuem = (await gestor('GET', `/cobrancas/${id}`)).j;
+  assert.deepEqual([deQuem.nome, deQuem.unidade, deQuem.comprovante_id], ['Maria Exemplo', 'Kitnet 1', dois]);
+  assert.deepEqual([(await ninguem('GET', `/cobrancas/${id}`)).status, (await beto('GET', `/cobrancas/${id}`)).status], [401, 404]);
 
   await gestor('POST', `/cobrancas/${id}/nao-caiu`, {});
   assert.ok(!(await conta()).informada_em);
@@ -270,6 +274,14 @@ test('fotos da unidade: até 6, a principal primeiro, e apagar remove o arquivo'
   assert.equal((await apagar(seis[1])).status, 404);
   assert.equal((await apagar(seis[0])).status, 200);
   assert.deepEqual(await fotos(), [seis[2], seis.slice(2)], 'a próxima vira a principal');
+  // "Usar como principal" troca as duas de lugar, sem apagar nada
+  const principal = (f, p = gestor, u = 4) => p('PUT', `/unidades/${u}/fotos/${f}/principal`);
+  await soGestor('PUT', `/unidades/4/fotos/${seis[4]}/principal`);
+  assert.deepEqual([(await principal(seis[4], gestor, 5)).status, (await principal(doc.comprovante_id)).status, (await principal(seis[1])).status], [404, 404, 404]);
+  for (let i = 0; i < 2; i++) assert.equal((await principal(seis[4])).status, 200);
+  assert.deepEqual(await fotos(), [seis[4], [seis[4], seis[3], seis[2], seis[5]]]);
+  assert.equal((await principal(seis[2])).status, 200);
+  assert.deepEqual(await fotos(), [seis[2], [seis[2], seis[3], seis[4], seis[5]]]);
   const nova = (await gestor('PUT', '/unidades/4/foto', JPG)).j.foto_id;
   assert.deepEqual(await fotos(), [nova, [nova, ...seis.slice(3)]], 'trocar a principal mantém as outras');
   for (const f of (await fotos())[1]) assert.equal((await apagar(f)).status, 200);

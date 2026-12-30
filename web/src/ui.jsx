@@ -100,8 +100,10 @@ export function Tela({ titulo, voltar, children }) {
   </main>;
 }
 
-export function Campo({ rotulo, ajuda, erro, ...p }) {
+// "foco": a tela abre já neste campo. Espera um instante, porque toda tela começa do topo.
+export function Campo({ rotulo, ajuda, erro, foco, ...p }) {
   const caixa = useRef();
+  useEffect(() => { if (foco) setTimeout(() => { caixa.current?.scrollIntoView({ block: 'center' }); caixa.current?.querySelector('input, textarea').focus({ preventScroll: true }); }); }, []);
   useEffect(() => { if (erro) caixa.current.scrollIntoView({ block: 'center' }); }, [erro]);
   return <label ref={caixa} className={`campo ${erro ? 'errado' : ''}`}><span>{rotulo}</span>{ajuda && <small>{ajuda}</small>}
     {p.linhas ? <textarea rows={p.linhas} {...p} linhas={undefined} /> : <input {...p} />}<Erro>{erro}</Erro></label>;
@@ -168,7 +170,11 @@ export const FotosVistoria = ({ l, momento, acoes }) => l.vistoria.filter((f) =>
   <img className="inteira" src={`/api/arquivos/${f.arquivo_id}`} alt={f.observacao || `Foto ${i + 1} da ${momento === 'entrada' ? 'entrada' : 'saída'}`} />
   <p className="miudo">Colocada em {new Date(f.criado_em).toLocaleDateString('pt-BR')}</p>{acoes ? acoes(f) : f.observacao && <p>{f.observacao}</p>}</div>);
 
-export const Recibo = ({ c }) => <a className="botao link" href={`/api/cobrancas/${c.id}/recibo`} download aria-label={`Recibo: ${c.descricao}`}>Recibo</a>;
+export function Recibo({ c }) {
+  const [baixou, setBaixou] = useState(false);
+  return <><a className="botao link" href={`/api/cobrancas/${c.id}/recibo`} download aria-label={`Recibo: ${c.descricao}`} onClick={() => setBaixou(true)}>Recibo</a>
+    {baixou && <small className="baixando" role="status">Baixando o recibo. Ele fica nos arquivos baixados.</small>}</>;
+}
 
 export const Foto = ({ id, tipo, alt = '' }) => id ? <img className="foto" src={`/api/arquivos/${id}`} alt={alt} />
   : <div className="foto vazia" aria-hidden="true"><svg viewBox="0 0 48 48" width="56">{tipo === 'box'

@@ -1,5 +1,5 @@
 import { avisoCurto, diaDoVencimento, dias, mesesDeAluguel, somaDias, somaMeses, vencimentoDoMes } from '../../server/calculos.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { valorHoje } from '../../server/calculos.js';
 import { api, centavos, maisNovaPrimeiro, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
 import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, FotosVistoria, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, esquecer, trocarPor, useAcao, useDados, usePergunta, useRascunho, voltarPara } from './ui.jsx';
@@ -7,9 +7,10 @@ import { CampoFone, CampoSenha } from './publico.jsx';
 
 const Valor = (p) => <Campo inputMode="decimal" {...p} />;
 const SITUACAO = { documentos: 'A pessoa ainda está enviando os documentos', analise: 'Pedido novo: ver documentos', assinar: 'Esperando a pessoa assinar', conferir: 'Contrato assinado: conferir', ativa: 'Alugado', recusada: 'Não aprovado', encerrada: 'Encerrado' };
+const noBrasil = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }); // o dia de um horário guardado
 // O motivo é escrito para o inquilino ("Você desistiu"). Para o gestor, quem desistiu foi a pessoa.
 const desistiu = (l) => l.situacao === 'recusada' && l.motivo?.startsWith('Você desistiu');
-const nomeSituacao = (l) => desistiu(l) ? 'A pessoa desistiu' : l.situacao === 'analise' && !l.tem_documentos ? 'Cadastro feito por você: criar o contrato' : SITUACAO[l.situacao];
+const nomeSituacao = (l) => desistiu(l) ? 'A pessoa desistiu' : l.situacao === 'recusada' && l.pela_metade ? 'Pedido encerrado' : l.situacao === 'analise' && !l.tem_documentos ? 'Cadastro feito por você: criar o contrato' : SITUACAO[l.situacao];
 const quando = (c) => c.faltam < 0 ? `atrasado há ${-c.faltam} ${c.faltam === -1 ? 'dia' : 'dias'}${c.valor_hoje > c.valor_centavos ? ` (${reais(c.valor_centavos)} mais multa e juros)` : ''}` : c.faltam === 0 ? 'vence hoje' : `vence em ${c.faltam} ${c.faltam === 1 ? 'dia' : 'dias'}`;
 const recado = (c) => `Oi, ${c.nome.split(' ')[0]}! ${c.nao_caiu_em ? 'Não achei este pagamento no meu banco. Se já pagou, me mande o comprovante. ' : ''}${c.descricao} (${c.unidade}), ${reais(c.valor_hoje)}, ${c.faltam < 0 ? `venceu em ${dataBR(c.vencimento)}` : c.faltam === 0 ? 'vence hoje' : `vence em ${dataBR(c.vencimento)}`}. Você pode pagar pelo app: ${location.origin}`;
 
@@ -17,7 +18,7 @@ function Receber({ c, feito }) {
   // Sem escolha do gestor, vale o dia em que a pessoa avisou, e o valor cobrado naquele dia.
   const [dia, setDia] = useState();
   const [digitado, setDigitado] = useState();
-  const data = dia ?? (c.informada_em ? new Date(c.informada_em).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) : hoje());
+  const data = dia ?? (c.informada_em ? noBrasil(c.informada_em) : hoje());
   const cobrado = valorHoje(c, data || hoje());
   const valor = digitado ?? semCentavos(cobrado);
   const [forma, setForma] = useState('Pix');
@@ -35,8 +36,9 @@ function Receber({ c, feito }) {
   </Confirmar>;
 }
 
-const VerComprovante = ({ c, tipo = 'claro' }) => c.comprovante_id && <a className={`botao ${tipo}`} href={`#/arquivo/${c.comprovante_id}/comprovante`}>Ver o comprovante</a>;
+const VerComprovante = ({ c, tipo = 'claro' }) => c.comprovante_id && <a className={`botao ${tipo}`} href={`#/arquivo/${c.comprovante_id}/comprovante/${c.id}`}>Ver o comprovante</a>;
 const DisseQuePagou = ({ c }) => <><p className="caixa atencao">A pessoa disse que pagou. Confira no seu banco.</p><VerComprovante c={c} /></>;
+const Esperando = ({ c }) => c.nao_caiu_em && <p className="caixa">Você marcou que não caiu em {dataBR(noBrasil(c.nao_caiu_em)).slice(0, 5)}. Agora falta a pessoa responder.</p>;
 const NaoCaiu = ({ c, feito }) => <Confirmar botao="Não caiu na conta" pergunta="O dinheiro não chegou no seu banco?" sim="Sim, não chegou" acao={async () => { await api(`/cobrancas/${c.id}/nao-caiu`, { corpo: {} }); await feito(); }}>
   <p>{c.descricao}: {reais(c.valor_hoje)}. A conta volta a ficar em aberto, e o app pede para a pessoa conferir e mandar o comprovante.</p></Confirmar>;
 
@@ -45,7 +47,7 @@ export function Painel({ eu }) {
   const [aj] = useDados('/ajustes');
   if (!d) return <Tela titulo="Início"><Carregando erro={erro} tentar={recarregar} /></Tela>;
   const esperando = d.pedidos.filter((p) => p.situacao !== 'assinar');
-  const cobrar = d.cobrancas.filter((c) => c.faltam <= 5 || c.informada_em);
+  const cobrar = d.cobrancas.filter((c) => c.faltam <= 5 || c.informada_em || c.nao_caiu_em);
   const chamados = d.reclamacoes.filter((r) => r.situacao !== 'resolvida');
   const nada = !d.luz && !d.renovar.length && !d.saidas.length && !d.devolver.length && !esperando.length && !cobrar.length && !chamados.length;
   return <Tela titulo={`Olá, ${eu.nome.split(' ')[0]}`}>
@@ -57,7 +59,7 @@ export function Painel({ eu }) {
     {d.saidas.length > 0 && <><h2>Vão sair</h2>{d.saidas.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>{l.inquilino}</b><p>{l.unidade}. {l.saida_em < hoje() ? `Avisou que saía em ${dataBR(l.saida_em)}` : l.saida_em === hoje() ? 'Sai hoje' : `Sai em ${dataBR(l.saida_em)}`}</p><small className={`selo ${l.saida_em <= hoje() ? 'aberta' : 'andamento'}`}>{l.saida_em <= hoje() ? 'Fazer a conta e encerrar' : `Avisou em ${dataBR(l.aviso_saida_em)}`}</small></a>)}</>}
     {d.devolver.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>Devolver {reais(l.saldo_saida_centavos)} para {l.inquilino}</b><p>{l.unidade}. Saiu em {dataBR(l.encerrada_em)}. Já devolveu? Toque para marcar.</p></a>)}
     {d.luz > 0 && <a className="cartao toque" href="#/luz"><b>Hora de ler a luz</b><p>{d.luz === 1 ? '1 medidor para anotar' : `${d.luz} medidores para anotar`}. Toque para começar.</p></a>}
-    {cobrar.length > 0 && <><h2>Pagamentos</h2>{cobrar.map((c) => <div key={c.id} className="cartao"><b>{c.nome}</b><p>{c.unidade}: {c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p>
+    {cobrar.length > 0 && <><h2>Pagamentos</h2>{cobrar.map((c) => <div key={c.id} className="cartao"><b>{c.nome}</b><p>{c.unidade}: {c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p><Esperando c={c} />
       {c.informada_em ? <DisseQuePagou c={c} />
         : <a className="botao zap" target="_blank" rel="noreferrer" href={zap(c.celular, recado(c))} onClick={() => api(`/cobrancas/${c.id}/avisada`, { corpo: {} }).then(recarregar, () => {})}>{d.zap && !c.avisada_em ? 'Avisar agora (o app também avisa sozinho)' : c.avisada_em ? `Avisar de novo (avisado em ${new Date(c.avisada_em).toLocaleDateString('pt-BR')})` : 'Avisar pelo WhatsApp'}</a>}
       <Receber c={c} feito={recarregar} />{c.informada_em && <NaoCaiu c={c} feito={recarregar} />}</div>)}</>}
@@ -69,23 +71,26 @@ function Chamado({ r, feito }) {
   const [resposta, setResposta] = useRascunho(`resposta-${r.id}`, '');
   const [enviada, setEnviada] = useState(false);
   const a = useAcao();
+  // Aberto de novo, o problema sobe na lista. A tela vai junto, para a resposta não ir para a pessoa errada.
+  const caixa = useRef(), reabriu = useRef(false);
+  useEffect(() => { if (r.situacao === 'resolvida' || !reabriu.current) return; reabriu.current = false; caixa.current.focus({ preventScroll: true }); caixa.current.scrollIntoView(); }, [r.situacao]);
   const salvar = async (situacao) => { await api(`/reclamacoes/${r.id}`, { metodo: 'PUT', corpo: { situacao, resposta } }); setEnviada(Boolean(resposta.trim())); setResposta(''); esquecer(`resposta-${r.id}`); await feito(); };
-  return <div className="cartao"><small className={`selo ${r.situacao}`}>{{ aberta: 'Novo', andamento: 'Resolvendo', resolvida: 'Resolvido' }[r.situacao]}</small>
+  return <div className="cartao" ref={caixa} tabIndex={-1}><small className={`selo ${r.situacao}`}>{{ aberta: 'Novo', andamento: 'Resolvendo', resolvida: 'Resolvido' }[r.situacao]}</small>
     <p><b>{r.assunto}</b></p><p>{r.descricao}</p><p className="miudo">{r.nome}, {r.unidade}</p>
     {r.foto_id && <a href={`#/arquivo/${r.foto_id}/problema`}><img className="previa" src={`/api/arquivos/${r.foto_id}`} alt="Foto do problema" /></a>}
     <Respostas r={r} nome="Você respondeu" />
-    {r.situacao !== 'resolvida' ? <><Campo rotulo={r.respostas.length ? 'Outra resposta para a pessoa' : 'Resposta para a pessoa'} linhas={2} placeholder="Exemplo: vou aí amanhã de manhã" maxLength={1000} value={resposta} erro={a.erroDe('resposta')} onChange={(e) => { setEnviada(false); setResposta(e.target.value); }} />
+    {r.situacao !== 'resolvida' ? <><Campo rotulo={`${r.respostas.length ? 'Outra resposta' : 'Resposta'} para ${r.nome.split(' ')[0]}, ${r.unidade}`} linhas={2} placeholder="Exemplo: vou aí amanhã de manhã" maxLength={1000} value={resposta} erro={a.erroDe('resposta')} onChange={(e) => { setEnviada(false); setResposta(e.target.value); }} />
       {enviada && <p className="bom" role="status">Resposta enviada.</p>}
       <Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(() => salvar('andamento'))}>Responder</Botao>
       <Confirmar tipo="" botao="Já resolvi" pergunta="O problema foi resolvido?" sim="Sim, já resolvi" acao={() => salvar('resolvida')}>{resposta.trim() && <p>A resposta que você escreveu vai junto.</p>}</Confirmar></>
-      : <Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(() => salvar(r.resposta ? 'andamento' : 'aberta'))}>Abrir de novo</Botao>}
+      : <Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(() => { reabriu.current = true; return salvar(r.resposta ? 'andamento' : 'aberta'); })}>Abrir de novo</Botao>}
     <Erro>{a.erroGeral}</Erro>
   </div>;
 }
 
 export function Chamados() {
   const [d, r, erro] = useDados('/painel');
-  return <Tela titulo="Problemas avisados" voltar="#/mais">{!d ? <Carregando erro={erro} tentar={r} /> : d.reclamacoes.length ? d.reclamacoes.map((x) => <Chamado key={`${x.id}${x.situacao}`} r={x} feito={r} />) : <p>Ninguém avisou problema ainda.</p>}</Tela>;
+  return <Tela titulo="Problemas avisados" voltar="#/mais">{!d ? <Carregando erro={erro} tentar={r} /> : d.reclamacoes.length ? d.reclamacoes.map((x) => <Chamado key={x.id} r={x} feito={r} />) : <p>Ninguém avisou problema ainda.</p>}</Tela>;
 }
 
 // Quem está na unidade agora: aluguel ou pedido em andamento. Pedido pela metade ainda não segura a unidade.
@@ -100,15 +105,16 @@ export function Unidades({ voltar }) {
   </Tela>;
 }
 
-export function EditarUnidade({ id, nova }) {
+export function EditarUnidade({ id, nova, endereco }) {
   const [d, r, erro] = useDados('/unidades');
   if (!d) return <Tela voltar="#/unidades"><Carregando erro={erro} tentar={r} /></Tela>;
   const u = d.find((x) => x.id === Number(id));
   if (!u && id !== 'nova') return <Tela titulo="Não encontrei" voltar="#/unidades"><p>Essa unidade não existe no app.</p><a className="botao" href="#/unidades">Ver kitnets e boxes</a></Tela>;
-  return <FormUnidade key={id} u={u} nova={nova} recarregar={r} />;
+  return <FormUnidade key={id} u={u} nova={nova} endereco={endereco} recarregar={r} />;
 }
 const MAX_FOTOS = 6; // o mesmo limite do servidor
-function FormUnidade({ u, nova, recarregar }) {
+function FormUnidade({ u, nova, endereco, recarregar }) {
+  const [principal, setPrincipal] = useState(); // a foto que acabou de virar a principal
   const [f, setF] = useState({ tipo: u?.tipo ?? 'kitnet', nome: u?.nome ?? '', descricao: u?.descricao ?? '', endereco: u?.endereco ?? '', valor: u ? semCentavos(u.valor_centavos) : '', caucao: u ? semCentavos(u.caucao_centavos) : '', oculta: u?.oculta ?? false, cota: u?.cota_kwh ?? '' });
   const [locacoes] = useDados('/locacoes');
   const l = u && noLugar(locacoes, u);
@@ -119,8 +125,8 @@ function FormUnidade({ u, nova, recarregar }) {
     {l && <><p>{ocupada(l)}.</p><a className="botao claro" href={`#/locacao/${l.id}`}>{l.situacao === 'ativa' ? 'Ver o aluguel' : 'Ver o pedido'}</a></>}
     {u && <><Foto id={u.foto_id} tipo={u.tipo} />
       {u.fotos.length < MAX_FOTOS ? <Enviar tipo="claro" aceita="image/*" caminho={`/unidades/${u.id}/fotos`} aoEnviar={recarregar}>{u.foto_id ? `Colocar mais uma foto (tem ${u.fotos.length} de ${MAX_FOTOS})` : 'Colocar uma foto'}</Enviar> : <p className="miudo">Já tem {MAX_FOTOS} fotos, que é o máximo.</p>}
-      {u.foto_id && <details><summary>Ver, trocar ou apagar fotos</summary>{u.fotos.map((f, i) => <div key={f} className="cartao"><p><b>{i === 0 ? 'Foto principal' : `Foto ${i + 1}`}</b></p><Foto id={f} alt={`Foto ${i + 1}`} />
-        {i === 0 && <Enviar tipo="claro" aceita="image/*" caminho={`/unidades/${u.id}/foto`} aoEnviar={recarregar}>Trocar a foto principal</Enviar>}
+      {u.foto_id && <details><summary>Ver, trocar ou apagar fotos</summary>{u.fotos.map((f, i) => <div key={f} className="cartao"><p><b>{i === 0 ? 'Foto principal' : `Foto ${i + 1}`}</b></p><Foto id={f} alt={`Foto ${i + 1}`} />{i === 0 && principal === f && <p className="bom" role="status" ref={aoCentro}>Esta agora é a foto principal.</p>}
+        {i === 0 && <Enviar tipo="claro" aceita="image/*" caminho={`/unidades/${u.id}/foto`} aoEnviar={recarregar}>Trocar a foto principal</Enviar>}{i > 0 && <Principal u={u} foto={f} feito={async () => { setPrincipal(f); await recarregar(); }} />}
         <Confirmar tipo="link" botao="Apagar esta foto" pergunta="Apagar esta foto?" sim="Sim, apagar" acao={async () => { await api(`/unidades/${u.id}/fotos/${f}`, { metodo: 'DELETE' }); await recarregar(); }}>{i === 0 && u.fotos.length > 1 && <p>A foto 2 passa a ser a principal.</p>}</Confirmar></div>)}</details>}</>}
     <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => {
       const corpo = { ...f, valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao || '0'), cota_kwh: f.cota };
@@ -130,7 +136,7 @@ function FormUnidade({ u, nova, recarregar }) {
       <div className="duas" role="radiogroup" aria-label="Tipo">{['kitnet', 'box'].map((t) => <button type="button" role="radio" aria-checked={f.tipo === t} key={t} className={f.tipo === t ? 'ativo' : ''} onClick={() => setF({ ...f, tipo: t })}>{t === 'kitnet' ? 'Kitnet' : 'Box'}</button>)}</div>
       <Campo rotulo="Nome" placeholder="Exemplo: Kitnet 1" {...c('nome')} />
       <Campo rotulo="Como é" linhas={3} placeholder="Tamanho, andar, o que está incluso" {...c('descricao')} />
-      <Campo rotulo="Endereço completo" ajuda="Aparece no contrato, não no anúncio. Mudar aqui não altera contratos já feitos." placeholder="Rua, número, bairro e cidade" maxLength={200} {...c('endereco')} />
+      <Campo rotulo="Endereço completo" ajuda="Aparece no contrato, não no anúncio. Mudar aqui não altera contratos já feitos." placeholder="Rua, número, bairro e cidade" maxLength={200} foco={endereco} {...c('endereco')} />
       <Valor rotulo="Aluguel por mês (R$)" placeholder="800,00" {...c('valor')} />
       <Valor rotulo="Caução (R$)" ajuda={`Dinheiro que você guarda e devolve quando a pessoa sair.${f.tipo === 'kitnet' ? ' No máximo 3 aluguéis.' : ''} Deixe vazio se não cobra.`} placeholder="Sem caução" {...c('caucao')} />
       <Campo rotulo="Luz incluída por mês (kWh)" ajuda="O que passar disso é cobrado à parte. Deixe vazio se não cobra luz. Mudar aqui não altera contratos já feitos." inputMode="numeric" placeholder="100" {...c('cota')} />
@@ -140,7 +146,12 @@ function FormUnidade({ u, nova, recarregar }) {
   </Tela>;
 }
 
-const comecou = (l) => { const n = dias(new Date(l.criado_em).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }), hoje()); return n < 1 ? 'Começou hoje' : n === 1 ? 'Começou ontem' : `Começou há ${n} dias`; };
+function Principal({ u, foto, feito }) {
+  const a = useAcao();
+  return <><Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(async () => { await api(`/unidades/${u.id}/fotos/${foto}/principal`, { metodo: 'PUT' }); await feito(); })}>Usar como principal</Botao><Erro>{a.erro}</Erro></>;
+}
+
+const comecou = (l) => { const n = dias(noBrasil(l.criado_em), hoje()); return n < 1 ? 'Começou hoje' : n === 1 ? 'Começou ontem' : `Começou há ${n} dias`; };
 export function Locacoes() {
   const [d, r, erro] = useDados('/locacoes');
   if (!d) return <Tela titulo="Aluguéis"><Carregando erro={erro} tentar={r} /></Tela>;
@@ -185,11 +196,12 @@ function Vencidos({ l }) {
   return n > 0 && <p className="caixa atencao">O início é {dataBR(inicio)}. {n === 1 ? '1 aluguel já venceu e vai aparecer como atrasado' : `${n} aluguéis já venceram e vão aparecer como atrasados`} quando o aluguel começar.</p>;
 }
 // Sem endereço o contrato também sai, então só avisa. O que foi preenchido na tela fica guardado.
-const SemEndereco = ({ l }) => !l.unidade_endereco && <div className="caixa atencao"><p>Falta o endereço completo ({l.unidade}). Sem ele, o contrato sai só com o nome da unidade.</p><a className="botao claro" href={`#/editar/${l.unidade_id}`}>Colocar o endereço</a></div>;
+const SemEndereco = ({ l }) => !l.unidade_endereco && <div className="caixa atencao"><p>Falta o endereço completo ({l.unidade}). Sem ele, o contrato sai só com o nome da unidade.</p><a className="botao claro" href={`#/editar/${l.unidade_id}/endereco`}>Colocar o endereço</a></div>;
 const NOME_DOC = { frente: 'Documento (frente)', verso: 'Documento (verso)', renda: 'Comprovante de renda' };
 export function Locacao({ id }) {
   const [l, r, erro] = useDados(`/locacoes/${id}`);
   const [jaPagos, setJaPagos] = useState(false);
+  const [apagou, setApagou] = useState(false);
   if (!l) return <Tela voltar="#/locacoes"><Carregando erro={erro} tentar={r} /></Tela>;
   const post = (c, corpo = {}) => api(`/locacoes/${id}/${c}`, { corpo }).then(r);
   return <Tela titulo={l.inquilino} voltar="#/locacoes">
@@ -212,15 +224,21 @@ export function Locacao({ id }) {
     {['ativa', 'encerrada'].includes(l.situacao) && <Ativa l={l} feito={r} />}
     {['conferir', 'ativa', 'encerrada'].includes(l.situacao) && <a className="botao claro" href={`#/vistoria/${id}`}>Fotos da entrada e da saída{l.vistoria.length > 0 && ` (${l.vistoria.length})`}</a>}
     {l.documentos.length > 0 && !['documentos', 'analise'].includes(l.situacao) && <details><summary>Documentos da pessoa</summary><Docs l={l} /></details>}
-    {l.documentos.length > 0 && l.situacao === 'encerrada' && <Confirmar botao="Apagar os documentos da pessoa" pergunta={`Apagar os documentos de ${l.inquilino}?`} sim="Sim, apagar" acao={async () => { await api(`/locacoes/${id}/documentos`, { metodo: 'DELETE' }); await r(); }}><p>Não tem volta. As fotos do RG ou CNH{l.tipo === 'kitnet' && ' e o comprovante de renda'} são apagadas. O contrato e os pagamentos continuam guardados.</p></Confirmar>}
+    {l.documentos.length > 0 && l.situacao === 'encerrada' && <Confirmar botao="Apagar os documentos da pessoa" pergunta={`Apagar os documentos de ${l.inquilino}?`} sim="Sim, apagar" acao={async () => { await api(`/locacoes/${id}/documentos`, { metodo: 'DELETE' }); setApagou(true); await r(); }}><p>Não tem volta. As fotos do RG ou CNH{l.tipo === 'kitnet' && ' e o comprovante de renda'} são apagadas. O contrato e os pagamentos continuam guardados.</p></Confirmar>}
+    {apagou && !l.documentos.length && <p className="bom" role="status">Documentos apagados.</p>}
     {!['recusada'].includes(l.situacao) && <Senha l={l} />}
   </Tela>;
 }
 const Docs = ({ l }) => l.documentos.map((d) => <a key={d.tipo} className="botao claro" href={`#/arquivo/${d.arquivo_id}/${d.tipo}`}>{NOME_DOC[d.tipo]}</a>);
 // Mostra o arquivo dentro do app: aberto sozinho, no app instalado, ele não tem botão de voltar.
-export function Arquivo({ id, tipo }) {
+// Com "conta", mostra de quem é o comprovante, e sempre o último que a pessoa mandou.
+export function Arquivo({ id, tipo, conta }) {
+  const [c, r, erro] = useDados(conta ? `/cobrancas/${conta}` : '/eu');
   const [semImagem, setSemImagem] = useState(false);
+  if (conta && !c) return <Tela titulo="Comprovante" voltar="#/"><Carregando erro={erro} tentar={r} /></Tela>;
+  if (conta && c.comprovante_id) id = c.comprovante_id;
   return <Tela titulo={NOME_DOC[tipo] ?? ({ papel: 'Contrato assinado', comprovante: 'Comprovante' }[tipo] ?? 'Foto do problema')} voltar="#/">
+    {conta && <p><b>{c.nome}</b>, {c.unidade}<br />{c.descricao}: <b>{reais(c.situacao === 'paga' ? c.valor_pago_centavos : c.valor_hoje)}</b></p>}
     {semImagem ? <p className="caixa">Não dá para mostrar este arquivo aqui. Se for um PDF, baixe para abrir.</p>
       : <img className="inteira" src={`/api/arquivos/${id}`} alt="" onError={() => setSemImagem(true)} />}
     <a className="botao claro" href={`/api/arquivos/${id}?baixar=1`} download>Baixar</a>
@@ -306,7 +324,7 @@ function Ativa({ l, feito }) {
       {avisoCurto(l, l.saida_em, l.aviso_saida_em) && <p>São menos de 30 dias entre o aviso e a saída, e o prazo do contrato já terá acabado. Pela lei (Lei 8.245, artigo 6º), sem o aviso por escrito de 30 dias, o dono pode cobrar um mês de aluguel. O app não cobra isso sozinho.</p>}</div>}
     {l.situacao === 'ativa' && <Renovar l={l} feito={feito} />}
     {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}<Renovacoes l={l} />
-    <h2>Para receber</h2>{abertas.length ? abertas.map((c) => <div key={c.id} className="cartao"><p>{c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p>{c.informada_em && <DisseQuePagou c={c} />}<Receber c={c} feito={feito} />{c.informada_em && <NaoCaiu c={c} feito={feito} />}</div>) : <p>Nada em aberto.</p>}
+    <h2>Para receber</h2>{abertas.length ? abertas.map((c) => <div key={c.id} className="cartao"><p>{c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p><Esperando c={c} />{c.informada_em && <DisseQuePagou c={c} />}<Receber c={c} feito={feito} />{c.informada_em && <NaoCaiu c={c} feito={feito} />}</div>) : <p>Nada em aberto.</p>}
     {pagas.length > 0 && <details><summary>Já recebidos ({pagas.length})</summary><ul className="lista">{pagas.map((c) => <li key={c.id} className="recebido"><span>{c.descricao}<small>{dataBR(c.paga_em)}, {c.forma}{c.valor_pago_centavos !== c.valor_centavos && `. A conta era de ${reais(c.valor_centavos)}`}</small></span><b>{reais(c.valor_pago_centavos)}</b><Recibo c={c} /><VerComprovante c={c} tipo="link" />{podeDesfazer(c) && <Desfazer c={c} feito={feito} />}</li>)}</ul></details>}
     {l.situacao === 'ativa' && <Saida key={l.saida_em} l={l} feito={feito} />}</>;
 }

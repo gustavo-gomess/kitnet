@@ -233,6 +233,16 @@ export function criarApp(db) {
       return { id };
     }));
   });
+  // Troca de lugar com a principal: nenhum arquivo some.
+  app.put('/api/unidades/:id/fotos/:foto/principal', cuida, async (req, res) => {
+    await tx(async (fn) => {
+      const [u] = await fn('select id, foto_id from unidades where id = $1 for update', [Number(req.params.id) || 0]);
+      if (u?.foto_id === req.params.foto) return;
+      exige(u && (await fn('update fotos_unidade set arquivo_id = $1 where unidade_id = $2 and arquivo_id = $3 returning id', [u.foto_id, u.id, req.params.foto])).length, 'Essa foto já foi apagada. Abra a tela de novo.', 404);
+      await fn('update unidades set foto_id = $1 where id = $2', [req.params.foto, u.id]);
+    });
+    res.json({ ok: true });
+  });
   // Apagar a principal põe a próxima no lugar.
   app.delete('/api/unidades/:id/fotos/:foto', cuida, async (req, res) => {
     await tx(async (fn) => {
@@ -377,7 +387,7 @@ export function criarApp(db) {
     const motivo = req.eu.papel === 'gestor' ? texto(req.body.motivo, 300) || (l.situacao === 'documentos' ? 'O pedido ficou pela metade, e o dono encerrou. Se ainda quiser alugar, peça de novo.' : 'O pedido não foi aprovado.') : `Você desistiu do pedido.${(await q('select 1 from documentos where locacao_id=$1', [l.id])).length ? ' Os documentos que você enviou foram apagados.' : ''}`;
     await tx(async (fn) => {
       const antes = await contratosDe(fn, l.id);
-      await fn("update locacoes set situacao='recusada', motivo=$2, contrato_id=null, contrato_texto=null, assinado_id=null, final_id=null where id=$1", [l.id, motivo]);
+      await fn("update locacoes set situacao='recusada', motivo=$2, pela_metade=$3, contrato_id=null, contrato_texto=null, assinado_id=null, final_id=null where id=$1", [l.id, motivo, req.eu.papel === 'gestor' && l.situacao === 'documentos']);
       // LGPD: sem locação, não há motivo para guardar os documentos.
       await fn('delete from arquivos where id in (select arquivo_id from documentos where locacao_id=$1 union select arquivo_id from fotos_vistoria where locacao_id=$1) or id in ($2,$3,$4)', [l.id, antes.contrato_id, antes.assinado_id, antes.final_id]);
     });
@@ -753,10 +763,11 @@ export function criarApp(db) {
   });
 
   async function cobranca(req) {
-    const [c] = await q('select c.*, l.inquilino_id from cobrancas c join locacoes l on l.id=c.locacao_id where c.id=$1', [Number(req.params.id) || 0]);
+    const [c] = await q('select c.*, l.inquilino_id, p.nome, u.nome as unidade from cobrancas c join locacoes l on l.id=c.locacao_id join usuarios p on p.id=l.inquilino_id join unidades u on u.id=l.unidade_id where c.id=$1', [Number(req.params.id) || 0]);
     exige(c && (req.eu.papel === 'gestor' || c.inquilino_id === req.eu.id), 'Cobrança não encontrada.', 404);
     return c;
   }
+  app.get('/api/cobrancas/:id', logado, async (req, res) => res.json(verCobranca(await cobranca(req))));
   app.get('/api/cobrancas/:id/pagar', logado, async (req, res) => {
     const c = await cobranca(req);
     if (c.situacao === 'paga') return res.json({ cobranca: verCobranca(c) });
