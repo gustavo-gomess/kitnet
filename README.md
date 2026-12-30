@@ -33,6 +33,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Marca que já devolveu o caução de quem saiu
 - Baixa o relatório do mês para a contadora em PDF ou planilha
 - Acompanha tudo no menu **Gestão**, com filtro de kitnets e boxes: recebido por mês, quem paga em dia, quem está atrasado, o que está vazio, recebido por unidade e aluguéis dos próximos 6 meses. Também em PDF
+- Anota gastos (de uma unidade ou gerais) e vê quanto recebeu, gastou e sobrou, por mês e por unidade
 - No primeiro acesso, segue um guia passo a passo: preenche os dados, cadastra unidades e treina um pedido e um pagamento de exemplo. Dá para parar, continuar e rever em Mais > Aprender a usar o app
 - Traz para o app quem já mora lá: cadastra a pessoa com nome, celular e CPF, sem documentos, e manda a senha que o app sorteia. Ao começar o aluguel, marca que os aluguéis antigos e o caução já foram pagos
 - Vê em Gestão o que já funciona e o que pode vir em uma próxima etapa
@@ -93,6 +94,7 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - Próximos 6 meses: o que vence dentro do prazo do contrato aparece separado do que depende de a pessoa continuar. Quem disse que vai sair não entra na segunda parte, e quem avisou o dia só entra até ele.
 - O aviso de saída não termina o aluguel: as contas continuam até o gestor encerrar. Mudar o dia conta como um aviso novo, com a data em que foi mudado.
 - Caução não entra como receita. O que for descontado dele na saída entra.
+- Gastos: a sobra é o recebido, sem caução, menos o que o gestor anotou. O gasto geral aparece separado e não é dividido entre as unidades. O relatório da contadora continua só com o que foi recebido.
 - Se o pedido não é aprovado, os documentos são apagados. Trocar ou apagar uma foto da unidade apaga o arquivo.
 - Quem já saiu: os documentos só são apagados quando o gestor manda, no aluguel encerrado. O contrato, os pagamentos e as fotos da entrada e da saída ficam.
 - Pedido que a pessoa não terminou de enviar não segura a unidade. O gestor vê em Aluguéis, em "Pedidos pela metade", e pode encerrar.
@@ -102,7 +104,7 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 Ficou fora da primeira entrega, e o app mostra isso ao gestor em Gestão > O que já funciona e o que pode vir depois:
 
 - **Já preparado no código, falta contratar e ligar:** pagamento confirmado sozinho (Asaas) e avisos automáticos (WhatsApp).
-- **A desenvolver:** gastos e lucro, assinatura dentro do app, reajuste por índice e acessos separados para zelador e contadora.
+- **A desenvolver:** assinatura dentro do app, reajuste por índice e acessos separados para zelador e contadora.
 
 ## Suposições a confirmar com o cliente
 

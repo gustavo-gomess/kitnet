@@ -120,6 +120,24 @@ export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos =
   return { fim: multa.fim, multa: semMulta ? 0 : multa.valor, debitos, creditos, totalDebitos, totalCreditos, retido, saldo: totalCreditos - totalDebitos };
 }
 
+export const TIPOS_GASTO = { conserto: 'Conserto', agua: 'Água', luz: 'Luz', internet: 'Internet', imposto: 'Imposto', limpeza: 'Limpeza', outro: 'Outro' };
+
+// Recebido, gasto e sobra em cada mês, por unidade. O gasto geral fica separado e só entra no total.
+// "receitas" vem sem caução: [{ mes, unidade_id, valor }]. Mostra até 12 meses, do primeiro movimento até "atual".
+export function sobraPorMes({ receitas, gastos, unidades, atual }) {
+  const soma = (l) => l.reduce((t, x) => t + x.valor, 0);
+  const conta = (mes, r, g) => {
+    const linha = (rr, gg) => ({ recebido: soma(rr), gasto: soma(gg), sobra: soma(rr) - soma(gg) });
+    return { mes, ...linha(r, g), geral: soma(g.filter((x) => x.unidade_id === null)),
+      unidades: unidades.map((u) => ({ id: u.id, nome: u.nome, ...linha(r.filter((x) => x.unidade_id === u.id), g.filter((x) => x.unidade_id === u.id)) })) };
+  };
+  const primeiro = [...receitas, ...gastos].map((x) => x.mes).sort()[0];
+  const meses = [];
+  for (let i = 11; i >= 0; i--) { const m = somaMeses(`${atual}-01`, -i).slice(0, 7); if (primeiro && m >= primeiro) meses.push(m); }
+  const de = (l, m) => l.filter((x) => (m ? x.mes === m : meses.includes(x.mes)));
+  return { meses: meses.map((m) => conta(m, de(receitas, m), de(gastos, m))), total: conta(null, de(receitas), de(gastos)) };
+}
+
 export function cpfValido(cpf) {
   if (!/^\d{11}$/.test(cpf) || /^(\d)\1+$/.test(cpf)) return false;
   const digito = (n) => {

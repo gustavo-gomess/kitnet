@@ -421,3 +421,28 @@ test('quem já mora: o gestor cadastra, a pessoa entra com a senha sorteada, e o
   assert.equal(cobrancas.filter((c) => c.situacao === 'paga').length, 4, 'caução e 3 aluguéis');
   assert.ok(cobrancas.every((c) => c.situacao === 'paga' || c.vencimento >= hoje()));
 });
+
+test('gastos: só o gestor anota, corrige e apaga, e o caução e a contadora ficam de fora', async () => {
+  const dados = { unidade_id: 1, data: hoje(), tipo: 'conserto', descricao: 'Torneira', valor_centavos: 15000 };
+  for (const [m, c, b] of [['GET', '/gastos'], ['POST', '/gastos', dados], ['PUT', '/gastos/1', dados], ['DELETE', '/gastos/1']]) await soGestor(m, c, b);
+  const mes = hoje().slice(0, 7), ver = async () => (await gestor('GET', '/gastos')).j;
+  const relatorio = async () => (await gestor('GET', `/relatorio?mes=${mes}`)).j;
+  const [antes, rel] = [await ver(), await relatorio()];
+  assert.equal(antes.meses.at(-1).recebido, rel.total, 'o mesmo recebido do relatório, sem caução');
+  for (const x of [{ valor_centavos: 0 }, { valor_centavos: null }, { data: somaDias(hoje(), 1) }, { data: '' }, { tipo: 'x' }, { tipo: 'toString' }, { unidade_id: 999 }, { unidade_id: '1' }]) assert.equal((await gestor('POST', '/gastos', { ...dados, ...x })).status, 400, JSON.stringify(x));
+
+  const { id } = (await gestor('POST', '/gastos', dados)).j;
+  const geral = (await gestor('POST', '/gastos', { ...dados, unidade_id: null, tipo: 'imposto', descricao: '', valor_centavos: 9000 })).j.id;
+  let d = await ver();
+  const k1 = (x) => x.meses.at(-1).unidades.find((u) => u.id === 1);
+  assert.deepEqual([d.meses.at(-1).gasto, d.meses.at(-1).geral, k1(d).gasto, k1(antes).sobra - k1(d).sobra], [24000, 9000, 15000, 15000]);
+  assert.equal(d.meses.at(-1).sobra, rel.total - 24000);
+  assert.deepEqual(await relatorio(), rel);
+
+  assert.equal((await gestor('PUT', `/gastos/${id}`, { ...dados, valor_centavos: 20000 })).status, 200);
+  assert.equal(k1(await ver()).gasto, 20000);
+  assert.deepEqual([(await gestor('PUT', '/gastos/999', dados)).status, (await gestor('DELETE', '/gastos/999')).status], [404, 404]);
+  for (const g of [id, geral]) assert.equal((await gestor('DELETE', `/gastos/${g}`)).status, 200);
+  d = await ver();
+  assert.deepEqual([d.lista, d.meses, d.total], [[], antes.meses, antes.total]);
+});

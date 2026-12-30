@@ -68,6 +68,19 @@ test('valor digitado: vírgula ou ponto nos centavos, e texto não vira número'
   for (const [s, v] of [['800', 80000], ['800,50', 80050], ['800.50', 80050], ['800.5', 80050], ['1.200', 120000], ['1.200,00', 120000], ['1200,5', 120050], ['R$ 1.200,00', 120000], ['0', 0]]) assert.equal(centavos(s), v, s);
   for (const s of ['', 'abc', '12abc', '-50', '1,2,3', '1.2.3', '800,505']) assert.ok(Number.isNaN(centavos(s)), s);
 });
+test('gastos: a sobra por unidade e por mês fecha com o total, e o geral não é dividido', () => {
+  const rec = (mes, unidade_id, valor) => ({ mes, unidade_id, valor });
+  const r = c.sobraPorMes({ atual: '2027-03', unidades: [{ id: 1, nome: 'K1' }, { id: 2, nome: 'K2' }],
+    receitas: [rec('2027-01', 1, 80000), rec('2027-03', 1, 80000), rec('2027-03', 2, 50000), rec('2026-01', 1, 999)],
+    gastos: [rec('2027-03', 2, 70000), rec('2027-03', null, 30000), rec('2027-02', 1, 1000)] });
+  assert.equal(r.meses.length, 12);
+  const [jan, fev, mar] = r.meses.slice(-3);
+  assert.deepEqual([jan.sobra, fev.sobra, mar.recebido, mar.gasto, mar.geral, mar.sobra], [80000, -1000, 130000, 100000, 30000, 30000]);
+  assert.deepEqual(mar.unidades.map((u) => u.sobra), [80000, -20000]);
+  assert.equal(r.total.sobra, 80000 - 1000 + 30000, 'o que passou de 12 meses não entra');
+  for (const m of [...r.meses, r.total]) assert.equal(m.unidades.reduce((t, u) => t + u.sobra, 0) - m.geral, m.sobra);
+  assert.deepEqual(c.sobraPorMes({ receitas: [], gastos: [], unidades: [], atual: '2027-03' }).meses, []);
+});
 test('CPF', () => { assert.ok(c.cpfValido('52998224725')); assert.ok(!c.cpfValido('52998224724')); assert.ok(!c.cpfValido('11111111111')); });
 test('Pix: verificador bate com o exemplo do manual do Banco Central', () => {
   assert.equal(crc16('00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***6304'), '1D3D');

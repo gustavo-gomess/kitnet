@@ -1,8 +1,8 @@
 // Gestão: o acompanhamento do negócio, com gráficos. Só mostra; nada aqui muda os aluguéis.
 import { useState } from 'react';
-import { dias } from '../../server/calculos.js';
-import { dataBR, hoje, reais } from './api.js';
-import { Carregando, Tela, useDados, useRascunho } from './ui.jsx';
+import { TIPOS_GASTO, dias } from '../../server/calculos.js';
+import { api, centavos, dataBR, hoje, reais, semCentavos } from './api.js';
+import { Botao, Campo, Carregando, Confirmar, Erro, Tela, esquecer, useAcao, useDados, useRascunho, voltarPara } from './ui.jsx';
 
 const doMes = (m, f) => new Date(`${m}-15T12:00:00`).toLocaleDateString('pt-BR', f);
 const mesBR = (m) => doMes(m, { month: 'long', year: 'numeric' });
@@ -83,7 +83,7 @@ export function Gestao({ admin }) {
   return <Tela titulo="Gestão" voltar={admin && '#/'}>
     <Opcoes nome="O que mostrar" opcoes={[['', 'Tudo'], ['kitnet', 'Kitnets'], ['box', 'Boxes']]} valor={tipo} mudar={setTipo} />
     <Numeros key={tipo} tipo={tipo} parte={parte} setParte={setParte} admin={admin} />
-    {!admin && <><h2>Guardar ou mandar</h2><a className="botao claro" href="#/relatorio">Relatório da contadora</a>
+    {!admin && <><h2>Gastos</h2><a className="botao claro" href="#/gastos">Gastos e quanto sobra</a><h2>Guardar ou mandar</h2><a className="botao claro" href="#/relatorio">Relatório da contadora</a>
       <h2>Sobre o app</h2><a className="botao claro" href="#/etapas">O que já funciona e o que pode vir depois</a></>}
   </Tela>;
 }
@@ -103,6 +103,54 @@ function Numeros({ tipo, parte, setParte, admin }) {
   </>;
 }
 
+// Quanto entrou, quanto saiu e quanto sobrou. O gasto geral aparece separado: dividir entre as unidades seria inventar.
+const Sobra = ({ v }) => <b className={v < 0 ? 'menos' : ''}>{v < 0 ? `− ${reais(-v)}` : reais(v)}</b>;
+export function Gastos() {
+  const [d, r, erro] = useDados('/gastos');
+  const [mes, setMes] = useRascunho('gastos-mes', '');
+  if (!d) return <Tela titulo="Gastos e quanto sobra" voltar="#/gestao"><Carregando erro={erro} tentar={r} /></Tela>;
+  const p = d.meses.find((m) => m.mes === mes) ?? d.total;
+  const lista = d.lista.filter((g) => !p.mes || g.data.startsWith(p.mes));
+  const unidades = p.unidades.filter((u) => u.recebido || u.gasto);
+  return <Tela titulo="Gastos e quanto sobra" voltar="#/gestao">
+    <a className="botao" href="#/gasto/novo">Anotar um gasto</a>
+    {!d.meses.length ? <p className="caixa">Os números aparecem aqui quando houver um recebimento ou um gasto.</p> : <>
+      <label className="campo"><span>Período</span><select value={p.mes ?? ''} onChange={(e) => setMes(e.target.value)}><option value="">{d.meses.length === 1 ? 'Tudo' : `Os ${d.meses.length} meses juntos`}</option>{[...d.meses].reverse().map((m) => <option key={m.mes} value={m.mes}>{mesBR(m.mes)}</option>)}</select></label>
+      <ul className="lista"><li><span>Recebido</span><b>{reais(p.recebido)}</b></li><li><span>Gasto</span><b className="menos">− {reais(p.gasto)}</b></li><li><span><b>{p.sobra < 0 ? 'Faltou' : 'Sobrou'}</b></span><Sobra v={p.sobra} /></li></ul>
+      <p className="miudo">Caução não entra, porque é um dinheiro guardado. A conta usa só os gastos que você anotou aqui.</p>
+      <h2>Por unidade</h2>
+      <ul className="lista">{unidades.map((u) => <li key={u.id}><span>{u.nome}<small>Recebido {reais(u.recebido)}, gasto {reais(u.gasto)}</small></span><Sobra v={u.sobra} /></li>)}
+        {p.geral > 0 && <li><span>Gastos gerais<small>Não são de uma unidade só. O app não divide</small></span><Sobra v={-p.geral} /></li>}</ul>
+      {!p.mes && d.meses.length > 1 && <><h2>Mês a mês</h2><ul className="lista">{[...d.meses].reverse().map((m) => <li key={m.mes}><span>{mesBR(m.mes)}<small>Recebido {reais(m.recebido)}, gasto {reais(m.gasto)}</small></span><Sobra v={m.sobra} /></li>)}</ul></>}
+    </>}
+    {d.lista.length > 0 && <><h2>Gastos anotados</h2>{lista.length ? <><p>Toque para corrigir ou apagar.</p><ul className="lista">{lista.map((g) => <li key={g.id}><a href={`#/gasto/${g.id}`}><span>{g.descricao || TIPOS_GASTO[g.tipo]}<small>{dataBR(g.data)}. {g.unidade ?? 'Geral'}{g.descricao && `, ${TIPOS_GASTO[g.tipo].toLowerCase()}`}</small></span><b>{reais(g.valor_centavos)} ›</b></a></li>)}</ul></> : <p>Nenhum gasto neste mês.</p>}</>}
+  </Tela>;
+}
+export function Gasto({ id }) {
+  const [d, r, erro] = useDados('/gastos');
+  if (!d) return <Tela voltar="#/gastos"><Carregando erro={erro} tentar={r} /></Tela>;
+  const g = d.lista.find((x) => x.id === Number(id));
+  if (!g && id !== 'novo') return <Tela titulo="Gasto apagado" voltar="#/gastos"><p>Ele não entra mais nas contas.</p><a className="botao" href="#/gastos">Ver os gastos</a></Tela>;
+  return <FormGasto g={g} unidades={d.unidades} recarregar={r} />;
+}
+function FormGasto({ g, unidades, recarregar }) {
+  const chave = `gasto-${g?.id ?? 'novo'}`;
+  const [f, setF] = useRascunho(chave, { valor: g ? semCentavos(g.valor_centavos) : '', data: g?.data ?? hoje(), unidade: String(g?.unidade_id ?? ''), tipo: g?.tipo ?? '', descricao: g?.descricao ?? '' });
+  const a = useAcao();
+  const c = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
+  const sair = () => { esquecer(chave); voltarPara('#/gastos'); };
+  return <Tela titulo={g ? 'Corrigir o gasto' : 'Anotar um gasto'} voltar="#/gastos">
+    <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { await api(g ? `/gastos/${g.id}` : '/gastos', { metodo: g ? 'PUT' : 'POST', corpo: { valor_centavos: centavos(f.valor), data: f.data, unidade_id: f.unidade ? Number(f.unidade) : null, tipo: f.tipo, descricao: f.descricao } }); sair(); }); }}>
+      <Campo rotulo="Valor (R$)" inputMode="decimal" placeholder="150,00" {...c('valor')} />
+      <Campo rotulo="Dia" type="date" max={hoje()} erro={a.erroDe('data')} {...c('data')} />
+      <label className="campo"><span>De qual unidade</span><small>Se vale para todas, como o IPTU do prédio, deixe em Geral.</small><select {...c('unidade')}><option value="">Geral</option>{unidades.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}</select><Erro>{a.erroDe('unidade_id')}</Erro></label>
+      <label className="campo"><span>Tipo</span><select {...c('tipo')}><option value="">Escolha</option>{Object.entries(TIPOS_GASTO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select><Erro>{a.erroDe('tipo')}</Erro></label>
+      <Campo rotulo="O que foi (se quiser)" placeholder="Exemplo: troca da torneira" maxLength={200} {...c('descricao')} />
+      <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao><Erro>{a.erroGeral}</Erro></form>
+    {g && <Confirmar tipo="link" botao="Apagar este gasto" pergunta={`Apagar o gasto de ${reais(g.valor_centavos)}?`} sim="Sim, apagar" acao={async () => { await api(`/gastos/${g.id}`, { metodo: 'DELETE' }); esquecer(chave); await recarregar(); }}><p>Não tem volta.</p></Confirmar>}
+  </Tela>;
+}
+
 const FUNCIONA = [
   ['Aluguel pelo celular', 'A pessoa escolhe a kitnet ou o box, manda os documentos e assina o contrato.'],
   ['Pagamentos', 'Pix com o valor certo, multa e juros por atraso, e você confirma o que recebeu.'],
@@ -111,12 +159,12 @@ const FUNCIONA = [
   ['Renovação e saída', 'Contrato novo, aviso do dia da saída, multa proporcional e a conta do caução.'],
   ['Fotos da entrada e da saída', 'Mostram como a kitnet ou o box estava, para combinar os consertos.'],
   ['Gestão', 'Gráficos, quem está atrasado, contratos no fim e o relatório da contadora.'],
+  ['Gastos e quanto sobra', 'Você anota consertos, água e impostos, e vê quanto sobra por mês e por unidade.'],
 ];
 // Sem preço aqui: o valor de cada item é combinado fora do app.
 const DEPOIS = [
   ['Pagamento confirmado sozinho', 'O app gera boleto e Pix, e marca como pago quando o dinheiro cai.', 'Precisa de uma conta no Asaas, uma empresa de cobrança que cobra por pagamento. O app já está preparado.', 'automatico'],
   ['Avisos sozinhos no WhatsApp', 'Conta vencendo, atraso, contrato e o seu resumo do dia, sem você tocar em nada.', 'Precisa de um chip só para isso e de uma conta na Meta, a dona do WhatsApp, que cobra por mensagem. O app já está preparado.', 'zap'],
-  ['Gastos e lucro', 'Anotar consertos, água, internet e impostos, e ver quanto sobra de cada unidade.', 'Precisa ser desenvolvido.'],
   ['Assinatura dentro do app', 'A pessoa assina sem sair do app e sem baixar arquivo.', 'Precisa ser desenvolvido e usa um serviço pago de assinatura.'],
   ['Reajuste do aluguel', 'O app lembra a data e sugere o valor novo pelo índice do contrato.', 'Precisa ser desenvolvido. Antes, o advogado define a regra.'],
   ['Mais pessoas cuidando', 'Um acesso para o zelador e outro para a contadora, cada um vendo só a sua parte.', 'Precisa ser desenvolvido.'],

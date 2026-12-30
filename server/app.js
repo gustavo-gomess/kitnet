@@ -1074,6 +1074,32 @@ export function criarApp(db) {
     res.json({ linhas, caucoes, total, luz: linhas.filter((l) => l.tipo === 'luz').reduce((t, l) => t + l.valor, 0) });
   });
 
+  // ---------- gastos ----------
+  // Só do gestor. Não entram no relatório da contadora, que mostra o que foi recebido.
+  app.get('/api/gastos', gestor, async (_req, res) => {
+    const lista = await q('select g.*, u.nome as unidade from gastos g left join unidades u on u.id=g.unidade_id order by g.data desc, g.id desc');
+    const receitas = await q("select to_char(c.paga_em,'YYYY-MM') as mes, l.unidade_id, sum(c.valor_pago_centavos)::int as valor from cobrancas c join locacoes l on l.id=c.locacao_id where c.situacao='paga' and c.tipo<>'caucao' group by 1, 2");
+    const unidades = await q('select id, nome from unidades order by tipo desc, nome');
+    res.json({ lista, unidades, ...calc.sobraPorMes({ receitas, unidades, atual: calc.hoje().slice(0, 7), gastos: lista.map((g) => ({ mes: g.data.slice(0, 7), unidade_id: g.unidade_id, valor: g.valor_centavos })) }) });
+  });
+  async function dadosGasto(b) {
+    const unidade = b.unidade_id ?? null;
+    exige(unidade === null || (Number.isInteger(unidade) && (await q('select 1 from unidades where id=$1', [unidade])).length), 'Escolha a unidade ou "Geral".', 400, 'unidade_id');
+    exige(calc.dataValida(b.data) && b.data >= '2000-01-01' && b.data <= calc.hoje(), 'Confira o dia do gasto. Ele não pode ser no futuro.', 400, 'data');
+    exige(typeof b.tipo === 'string' && Object.hasOwn(calc.TIPOS_GASTO, b.tipo), 'Escolha o tipo do gasto.', 400, 'tipo');
+    return [unidade, b.data, b.tipo, texto(b.descricao, 200), centavos(b.valor_centavos, 'gasto', 1)];
+  }
+  const semGasto = 'Esse gasto já foi apagado. Abra a tela de novo.';
+  app.post('/api/gastos', gestor, async (req, res) => res.json((await q('insert into gastos (unidade_id,data,tipo,descricao,valor_centavos) values ($1,$2,$3,$4,$5) returning id', await dadosGasto(req.body)))[0]));
+  app.put('/api/gastos/:id', gestor, async (req, res) => {
+    exige((await q('update gastos set unidade_id=$1, data=$2, tipo=$3, descricao=$4, valor_centavos=$5 where id=$6 returning id', [...await dadosGasto(req.body), Number(req.params.id) || 0])).length, semGasto, 404);
+    res.json({ ok: true });
+  });
+  app.delete('/api/gastos/:id', gestor, async (req, res) => {
+    exige((await q('delete from gastos where id=$1 returning id', [Number(req.params.id) || 0])).length, semGasto, 404);
+    res.json({ ok: true });
+  });
+
   // ---------- evolução ----------
   // Os últimos 12 meses, a partir do primeiro aluguel. "recebido" é a mesma conta do relatório da contadora.
   // "tipo" mostra só kitnets ou só boxes.
