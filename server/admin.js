@@ -26,6 +26,7 @@ export const TABELAS = {
     campos: [
       ['situacao', 'Situação', 'opcao', { obrig, opcoes: { documentos: 'Enviando documentos', analise: 'Pedido em análise', assinar: 'Esperando assinar', conferir: 'Contrato para conferir', ativa: 'Alugado', recusada: 'Não aprovado', encerrada: 'Encerrado' } }],
       ['inicio', 'Início', 'data'],
+      ['dia_vencimento', 'Dia do vencimento', 'inteiro', { ver, ajuda: 'Vazio: no mesmo dia do início.' }],
       ['meses', 'Prazo total em meses', 'inteiro'],
       ['valor_centavos', 'Aluguel por mês (R$)', 'dinheiro'],
       ['caucao_centavos', 'Caução (R$)', 'dinheiro'],
@@ -84,7 +85,7 @@ export const TABELAS = {
       ['assunto', 'Assunto', 'texto', { obrig }],
       ['descricao', 'O que a pessoa escreveu', 'longo', { obrig }],
       ['situacao', 'Situação', 'opcao', { obrig, opcoes: { aberta: 'Aberta', andamento: 'Em andamento', resolvida: 'Resolvida' } }],
-      ['resposta', 'Resposta', 'longo'],
+      ['resposta', 'Última resposta', 'longo', { ajuda: 'Corrige só a última. Vazio apaga a última, e a anterior volta a valer.' }],
     ],
   },
 };
@@ -148,6 +149,15 @@ export function rotasAdmin(app, { q, tx, exige, centavos, numeros, hashSenha, SE
     if (nome === 'usuarios') exige(r.nome.length >= 3, 'Escreva o nome completo.', 400, 'nome');
   }
 
+  // A última resposta mora em dois lugares: no problema e no histórico. Os dois ficam iguais.
+  async function corrigirResposta(fn, id, texto) {
+    const [ultima] = await fn('select id from respostas where reclamacao_id=$1 order by id desc limit 1', [id]);
+    if (texto && ultima) await fn('update respostas set texto=$2 where id=$1', [ultima.id, texto]);
+    else if (texto) await fn('insert into respostas (reclamacao_id, texto) values ($1,$2)', [id, texto]);
+    else if (ultima) await fn('delete from respostas where id=$1', [ultima.id]);
+    await fn('update reclamacoes set resposta=(select texto from respostas where reclamacao_id=$1 order by id desc limit 1) where id=$1', [id]);
+  }
+
   app.get('/api/admin', admin, async (_req, res) => {
     const lista = [];
     for (const [id, t] of Object.entries(TABELAS)) lista.push({ id, nome: t.nome, ajuda: t.ajuda, total: (await q(`select count(*)::int as n from (${t.lista}) x`))[0].n });
@@ -182,6 +192,7 @@ export function rotasAdmin(app, { q, tx, exige, centavos, numeros, hashSenha, SE
       await tx(async (fn) => {
         await fn(`update ${nome} set ${colunas.map((c, i) => `${c}=$${i + 2}`).join(', ')} where id=$1`, [antes.id, ...Object.values(novo)]);
         if (senha) await fn('delete from sessoes where usuario_id=$1', [antes.id]);
+        if (nome === 'reclamacoes' && Object.hasOwn(novo, 'resposta') && novo.resposta !== antes.resposta) await corrigirResposta(fn, antes.id, novo.resposta);
       });
     } catch (e) {
       const repetido = { usuarios: 'Esse celular já é de outra pessoa.', locacoes: 'Essa unidade já tem outro aluguel ou pedido em andamento.', cobrancas: 'Já existe uma conta desse tipo com esse vencimento.' }[nome];

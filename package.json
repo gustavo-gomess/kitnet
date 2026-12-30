@@ -11,6 +11,7 @@
     "build": "vite build web --outDir dist --emptyOutDir",
     "dev": "npm run build && node server/index.js",
     "exemplo": "node server/exemplo.js",
+    "restaurar": "node server/restaurar.js",
     "test": "node --test \"testes/*.test.js\""
   },
   "dependencies": {
@@ -22,7 +23,8 @@
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "vite": "^8.4.6"
+    "vite": "^8.4.6",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1"

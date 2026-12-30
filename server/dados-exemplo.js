@@ -20,6 +20,8 @@ export async function basico(db) {
 
   await db.q("update unidades set cota_kwh = 100 where tipo = 'kitnet'");
 
+  await db.q("update unidades set endereco = 'Rua Inventada, 100, São Paulo, SP'");
+
   const [maria] = await db.q("insert into usuarios (papel,nome,celular,cpf,senha_hash) values ('inquilino','Maria Exemplo','11900000002','11144477735',$1) returning id", [await hashSenha('123456')]);
   // O próximo aluguel dela vence daqui a 4 dias, dentro do aviso de 5 dias.
   const inicio = somaMeses(somaDias(hoje(), 4), -3);
@@ -28,7 +30,7 @@ export async function basico(db) {
   await criarApp(db).gerarCobrancas();
   await db.q("update cobrancas set situacao='paga', paga_em=vencimento, valor_pago_centavos=valor_centavos, forma='Pix' where tipo='aluguel' and vencimento < $1", [hoje()]);
   await db.q('insert into leituras (locacao_id,data,medidor,inicial) values (1,$1,1200,true)', [somaMeses(somaDias(hoje(), 4), -1)]);
-  const [kitnet] = await db.q('select nome, descricao from unidades where id = 1');
+  const [kitnet] = await db.q('select nome, descricao, endereco from unidades where id = 1');
   const contrato = preencher(MODELOS.kitnet, { ajustes, usuario: { nome: 'Maria Exemplo', cpf: '11144477735', celular: '11900000002' }, unidade: kitnet, locacao: { inicio, meses: 6, valor_centavos: 80000, caucao_centavos: 80000, multa_centavos: 80000, cota_kwh: 100 } }).replace(`Data: ${dataBR(hoje())}`, `Data: ${dataBR(inicio)}`);
   await db.q('update locacoes set contrato_texto = $1 where id = 1', [contrato]);
 }
@@ -129,6 +131,7 @@ export async function ano(db) {
       const r = await quem.p('POST', `/locacoes/${quem.id}/reclamacoes`, { assunto, descricao });
       if (situacao) await gestor('PUT', `/reclamacoes/${r.id}`, { situacao, resposta });
       await db.q("update reclamacoes set criado_em = $2::date + interval '12 hours' where id = $1", [r.id, quando]);
+      await db.q("update respostas set criado_em = $2::date + interval '15 hours' where reclamacao_id = $1", [r.id, quando]);
     }
   } finally {
     srv.closeAllConnections();

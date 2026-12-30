@@ -161,3 +161,63 @@ alter table usuarios drop constraint if exists usuarios_papel_check;
 alter table usuarios add constraint usuarios_papel_check check (papel in ('gestor','inquilino','admin'));
 -- Guia de primeiro acesso: vazio = nunca abriu; número = passo em que parou; fim = terminou.
 alter table usuarios add column if not exists guia text;
+-- Endereço completo: sai no contrato. O anúncio não mostra.
+alter table unidades add column if not exists endereco text not null default '';
+-- Comprovante que a pessoa manda, se quiser, depois de avisar que pagou.
+alter table cobrancas add column if not exists comprovante_id text references arquivos(id) on delete set null;
+-- Todas as respostas de um problema. reclamacoes.resposta continua sendo a última.
+create table if not exists respostas (
+  id serial primary key,
+  reclamacao_id int not null references reclamacoes(id) on delete cascade,
+  texto text not null,
+  criado_em timestamptz default now()
+);
+-- As que já existiam entram uma vez só, sem data, porque o app não guardava o dia.
+insert into respostas (reclamacao_id, texto, criado_em) select r.id, r.resposta, null from reclamacoes r
+  where r.resposta <> '' and not exists (select 1 from respostas x where x.reclamacao_id = r.id);
+-- Mais fotos da unidade. A principal continua em unidades.foto_id.
+create table if not exists fotos_unidade (
+  id serial primary key,
+  unidade_id int not null references unidades(id) on delete cascade,
+  arquivo_id text not null unique references arquivos(id) on delete cascade
+);
+-- A pessoa avisou o dia em que vai sair. O aluguel só termina quando o gestor encerra.
+alter table locacoes add column if not exists aviso_saida_em date;
+alter table locacoes add column if not exists saida_em date;
+-- Fotos de como a unidade estava na entrada e na saída. Só o gestor e a própria pessoa veem.
+create table if not exists fotos_vistoria (
+  id serial primary key,
+  locacao_id int not null references locacoes(id) on delete cascade,
+  momento text not null check (momento in ('entrada','saida')),
+  observacao text not null default '',
+  arquivo_id text not null unique references arquivos(id) on delete cascade,
+  criado_em timestamptz not null default now()
+);
+-- Dia do mês em que o aluguel vence. Vazio: no mesmo dia em que o aluguel começou. O mês usado não muda.
+alter table locacoes add column if not exists dia_vencimento int check (dia_vencimento between 1 and 28);
+-- O gestor encerrou um pedido que a pessoa não terminou de enviar. Não é o mesmo que não aprovar.
+alter table locacoes add column if not exists pela_metade boolean not null default false;
+-- Gastos do dono. Sem unidade: gasto geral, que o app não divide entre as unidades.
+create table if not exists gastos (
+  id serial primary key,
+  unidade_id int references unidades(id),
+  data date not null,
+  tipo text not null,
+  descricao text not null default '',
+  valor_centavos int not null check (valor_centavos > 0),
+  criado_em timestamptz not null default now()
+);
+-- Avisos no celular (Web Push). A chave privada fica só aqui: nenhuma rota lê esta tabela inteira, e ela não entra na cópia.
+create table if not exists push_chaves (
+  id int primary key default 1 check (id = 1),
+  publica text not null,
+  privada text not null
+);
+-- Um aparelho por entrada no app. Sair, trocar a senha ou a entrada vencer tira o aparelho junto.
+create table if not exists push_inscricoes (
+  endpoint text primary key,
+  usuario_id int not null references usuarios(id) on delete cascade,
+  sessao text not null unique references sessoes(token_hash) on delete cascade,
+  p256dh text not null,
+  auth text not null
+);

@@ -47,8 +47,8 @@ const PASSOS_GESTOR = [
     <Onde aba={1} /></> },
   { titulo: () => 'Quando alguém quer alugar', tela: () => <>
     <p>A pessoa faz o pedido pelo celular dela. Você recebe aqui e decide.</p><TreinoPedido /><Onde aba={0} />
-    <details><summary>E quem já mora aí?</summary><p>A pessoa faz o mesmo caminho, e você aprova com os dados do contrato dela.</p>
-      <p>Use a data de início verdadeira. Na hora de começar o aluguel, marque "A pessoa já mora aqui e já pagou". Os aluguéis antigos entram como recebidos, e nada aparece como atrasado.</p></details></> },
+    <details><summary>E quem já mora aí?</summary><p>Em Aluguéis, toque em "Cadastrar quem já mora" e escreva o nome, o celular e o CPF. O app cria a senha para você mandar. Se preferir, a pessoa faz o pedido sozinha, como as outras.</p>
+      <p>Use a data de início verdadeira. No fim, ao começar o aluguel, o app pergunta se os aluguéis antigos já foram pagos. Se você tocar em "Sim, já pagou", eles entram como recebidos, e nada aparece como atrasado.</p></details></> },
   { titulo: () => 'Receber o aluguel', tela: () => <>
     <p>A pessoa paga por Pix e avisa no app. O app não vê o seu banco, então <b>é você quem confirma</b>.</p><TreinoPagamento /><Onde aba={0} />
     <p>Faltando 5 dias para vencer, a conta aparece no Início, com um botão para lembrar a pessoa pelo WhatsApp.</p></> },
