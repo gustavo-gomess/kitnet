@@ -14,7 +14,7 @@ const nomeSituacao = (l) => desistiu(l) ? 'A pessoa desistiu' : l.situacao === '
 const quando = (c) => c.faltam < 0 ? `atrasado há ${-c.faltam} ${c.faltam === -1 ? 'dia' : 'dias'}${c.valor_hoje > c.valor_centavos ? ` (${reais(c.valor_centavos)} mais multa e juros)` : ''}` : c.faltam === 0 ? 'vence hoje' : `vence em ${c.faltam} ${c.faltam === 1 ? 'dia' : 'dias'}`;
 const recado = (c) => `Oi, ${c.nome.split(' ')[0]}! ${c.nao_caiu_em ? 'Não achei este pagamento no meu banco. Se já pagou, me mande o comprovante. ' : ''}${c.descricao} (${c.unidade}), ${reais(c.valor_hoje)}, ${c.faltam < 0 ? `venceu em ${dataBR(c.vencimento)}` : c.faltam === 0 ? 'vence hoje' : `vence em ${dataBR(c.vencimento)}`}. Você pode pagar pelo app: ${location.origin}`;
 
-function Receber({ c, feito }) {
+function Receber({ c, nome = c.nome, feito }) {
   // Sem escolha do gestor, vale o dia em que a pessoa avisou, e o valor cobrado naquele dia.
   const [dia, setDia] = useState();
   const [digitado, setDigitado] = useState();
@@ -24,7 +24,7 @@ function Receber({ c, feito }) {
   const [forma, setForma] = useState('Pix');
   const [cobrar, setCobrar] = useState(true);
   const falta = cobrado - centavos(valor);
-  return <Confirmar tipo={c.informada_em ? '' : 'claro'} botao="Recebi o pagamento" pergunta="Confira no banco. O valor é este?" sim={falta > 0 ? `Sim, recebi ${reais(centavos(valor))}` : 'Sim, recebi'}
+  return <Confirmar tipo={c.informada_em ? '' : 'claro'} botao="Recebi o pagamento" pergunta={`${nome ? `${nome}. ` : ''}Confira no banco. O valor é este?`} sim={falta > 0 ? `Sim, recebi ${reais(centavos(valor))}` : 'Sim, recebi'}
     acao={async () => { await api(`/cobrancas/${c.id}/receber`, { corpo: { valor_centavos: centavos(valor), data, forma, cobrar_falta: falta > 0 && cobrar } }); await feito(); }}>
     <Campo rotulo="Dia do pagamento" ajuda="Use o dia que aparece no banco." type="date" max={hoje()} value={data} onChange={(e) => setDia(e.target.value)} />
     <p>Cobrado: <b>{reais(cobrado)}</b>{cobrado > c.valor_centavos && ` (${reais(c.valor_centavos)} mais multa e juros)`}</p>
@@ -58,6 +58,7 @@ export function Painel({ eu }) {
     {d.renovar.length > 0 && <><h2>Contratos no fim do prazo</h2>{d.renovar.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>{l.inquilino}</b><p>{l.unidade}. {l.fim < hoje() ? 'Terminou' : 'Termina'} em {dataBR(l.fim)}</p><small className={`selo ${l.renovacao === 'conferir' || (!l.renovacao && l.quer_renovar === 'sim') ? 'aberta' : 'andamento'}`}>{l.renovacao ? { assinar: 'Renovação enviada: esperando a pessoa assinar', conferir: 'Renovação assinada: conferir' }[l.renovacao] : { sim: 'Quer renovar: mandar o contrato', nao: 'Vai sair: combinar o dia' }[l.quer_renovar] ?? 'Ainda não respondeu se quer renovar'}</small></a>)}</>}
     {d.saidas.length > 0 && <><h2>Vão sair</h2>{d.saidas.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>{l.inquilino}</b><p>{l.unidade}. {l.saida_em < hoje() ? `Avisou que saía em ${dataBR(l.saida_em)}` : l.saida_em === hoje() ? 'Sai hoje' : `Sai em ${dataBR(l.saida_em)}`}</p><small className={`selo ${l.saida_em <= hoje() ? 'aberta' : 'andamento'}`}>{l.saida_em <= hoje() ? 'Fazer a conta e encerrar' : `Avisou em ${dataBR(l.aviso_saida_em)}`}</small></a>)}</>}
     {d.devolver.length > 0 && <><h2>Dinheiro para devolver</h2>{d.devolver.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>Devolver {reais(l.saldo_saida_centavos)} para {l.inquilino}</b><p>{l.unidade}. Saiu em {dataBR(l.encerrada_em)}. Já devolveu? Toque para marcar.</p></a>)}</>}
+    {(d.luz > 0 || d.copia.lembrar) && <h2>Lembretes</h2>}
     {d.luz > 0 && <a className="cartao toque" href="#/luz"><b>Hora de ler a luz</b><p>{d.luz === 1 ? '1 medidor para anotar' : `${d.luz} medidores para anotar`}. Toque para começar.</p></a>}
     {d.copia.lembrar && <a className="cartao toque" href="#/copia"><b>Hora de guardar uma cópia de segurança do app</b><p>{d.copia.ultima ? `A última foi em ${dataBR(d.copia.ultima)}.` : 'Você ainda não guardou nenhuma.'} Toque para baixar.</p></a>}
     {cobrar.length > 0 && <><h2>Pagamentos</h2>{cobrar.map((c) => <div key={c.id} id={`conta-${c.id}`} className="cartao"><b>{c.nome}</b><p>{c.unidade}: {c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p><Esperando c={c} />
@@ -338,7 +339,7 @@ function Ativa({ l, feito }) {
       <Botao tipo="claro" onClick={verConta}>Ver a conta da saída</Botao></div>}
     {l.situacao === 'ativa' && <Renovar l={l} feito={feito} />}
     {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}<Renovacoes l={l} />
-    <h2>Para receber</h2>{abertas.length ? abertas.map((c) => <div key={c.id} id={`conta-${c.id}`} className="cartao"><p>{c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p><Esperando c={c} />{c.informada_em && <DisseQuePagou c={c} />}<Receber c={c} feito={feito} />{c.informada_em && <NaoCaiu c={c} feito={feito} />}</div>) : <p>Nada em aberto.</p>}
+    <h2>Para receber</h2>{abertas.length ? abertas.map((c) => <div key={c.id} id={`conta-${c.id}`} className="cartao"><p>{c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p><Esperando c={c} />{c.informada_em && <DisseQuePagou c={c} />}<Receber c={c} nome={l.inquilino} feito={feito} />{c.informada_em && <NaoCaiu c={c} feito={feito} />}</div>) : <p>Nada em aberto.</p>}
     {pagas.length > 0 && <details><summary>Já recebidos ({pagas.length})</summary><ul className="lista">{pagas.map((c) => <li key={c.id} className="recebido"><span>{c.descricao}<small>{dataBR(c.paga_em)}, {c.forma}{c.valor_pago_centavos !== c.valor_centavos && `. A conta era de ${reais(c.valor_centavos)}`}</small></span><b>{reais(c.valor_pago_centavos)}</b><Recibo c={c} /><VerComprovante c={c} tipo="link" />{podeDesfazer(c) && <Desfazer c={c} feito={feito} />}</li>)}</ul></details>}
     {l.situacao === 'ativa' && <div ref={caixaDaConta}><Saida key={l.saida_em} l={l} feito={feito} aberto={contaAberta} setAberto={abrirConta} /></div>}</>;
 }

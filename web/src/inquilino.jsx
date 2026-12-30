@@ -44,7 +44,7 @@ function Situacao({ l, recarregar }) {
   };
   if (l.situacao !== 'ativa') {
     const [t, p, ...botoes] = textos[l.situacao];
-    return <section className="cartao"><small>{l.unidade}</small><h2>{t}</h2><p>{p}</p>{l.conta_saida && <details><summary>Ver a conta da saída</summary><LinhasDaSaida {...l.conta_saida} /></details>}{l.vistoria.length > 0 && <VerVistoria l={l} />}{botoes.map((b, i) => <div key={i}>{b}</div>)}{l.situacao === 'encerrada' && abertas.map((c) => <Conta key={c.id} c={c} l={l} />)}</section>;
+    return <section className="cartao"><small>{l.unidade}</small><h2>{t}</h2><p>{p}</p>{l.conta_saida && <details><summary>Ver a conta da saída</summary><LinhasDaSaida {...l.conta_saida} /></details>}{l.vistoria.length > 0 && <VerVistoria l={l} />}{botoes.map((b, i) => <div key={i}>{b}</div>)}{l.situacao === 'encerrada' && <>{abertas.map((c) => <Conta key={c.id} c={c} l={l} />)}<a className="botao claro" href={`#/pagamentos/${l.id}`}>Meus pagamentos e recibos</a><a className="botao claro" href={`#/meucontrato/${l.id}`}>Meu contrato</a></>}</section>;
   }
   const { esperando, agora, depois } = separar(l.cobrancas);
   const novo = !l.cobrancas.some((c) => c.situacao === 'paga');
@@ -298,7 +298,7 @@ export function MeuContrato({ id, dono }) {
   if (!l.inicio) return <SemContrato />;
   const arq = l.final_id ?? l.assinado_id ?? l.contrato_id;
   return <Tela titulo="Meu contrato" voltar="#/">
-    <div className="caixa"><p><b>{l.unidade}</b></p><p>Aluguel: {reais(l.valor_atual)} por mês, para pagar todo dia {diaDoVencimento(l)}</p>{l.renovado_de && <p>Contrato renovado. A partir de {dataBR(l.renovado_de)}: {reais(l.valor_centavos)} por mês</p>}{l.caucao_centavos > 0 && <p>Caução: {reais(l.caucao_centavos)}. Fica guardado para a sua saída.</p>}{l.cota !== null && <p>Luz incluída: {l.cota} kWh por mês</p>}<p>De {dataBR(l.inicio)} até {dataBR(l.fim)}</p></div>
+    <div className="caixa"><p><b>{l.unidade}</b></p><p>Aluguel: {reais(l.valor_atual)} por mês, para pagar todo dia {diaDoVencimento(l)}</p>{l.renovado_de && <p>Contrato renovado. A partir de {dataBR(l.renovado_de)}: {reais(l.valor_centavos)} por mês</p>}{l.caucao_centavos > 0 && <p>Caução: {reais(l.caucao_centavos)}.{l.situacao !== 'encerrada' && ' Fica guardado para a sua saída.'}</p>}{l.cota !== null && <p>Luz incluída: {l.cota} kWh por mês</p>}<p>De {dataBR(l.inicio)} até {dataBR(l.fim)}</p></div>
     {l.contrato_texto && <a className="botao claro" href={`#/lercontrato/${id}`}>Ler o contrato</a>}
     {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}
     <Renovacoes l={l} />{l.vistoria.length > 0 && <VerVistoria l={l} />}
