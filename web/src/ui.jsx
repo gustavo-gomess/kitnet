@@ -165,6 +165,6 @@ export const Respostas = ({ r, nome = 'Resposta' }) => r.respostas.map((x) => <p
 
 export const Recibo = ({ c }) => <a className="botao link" href={`/api/cobrancas/${c.id}/recibo`} download aria-label={`Recibo: ${c.descricao}`}>Recibo</a>;
 
-export const Foto = ({ id, tipo }) => id ? <img className="foto" src={`/api/arquivos/${id}`} alt="" />
+export const Foto = ({ id, tipo, alt = '' }) => id ? <img className="foto" src={`/api/arquivos/${id}`} alt={alt} />
   : <div className="foto vazia" aria-hidden="true"><svg viewBox="0 0 48 48" width="56">{tipo === 'box'
     ? <path d="M6 42V16l18-9 18 9v26M12 42V22h24v20M12 28h24M12 35h24" /> : <path d="M6 23 24 8l18 15M11 20v21h26V20M20 41V29h8v12" />}</svg></div>;

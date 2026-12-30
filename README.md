@@ -7,7 +7,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 ## O que faz
 
 **Inquilino**
-- Escolhe kitnet ou box e vê preço e o que está livre
+- Escolhe kitnet ou box e vê as fotos, o preço e o que está livre
 - Faz o cadastro e envia fotos dos documentos, um por tela
 - Lê o contrato, assina no site do Gov.br e envia de volta
 - Paga com Pix copia e cola ou QR Code, vê o que já pagou e baixa o recibo em PDF
@@ -22,6 +22,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Se a pessoa avisou que pagou e o dinheiro não chegou, toca em "Não caiu na conta", e o app pede para ela conferir e mandar o comprovante
 - Desfaz um recebido marcado por engano e baixa o recibo de cada pagamento
 - Cadastra unidades, aprova pedidos e gera o contrato em PDF, com o endereço completo da unidade. O endereço não aparece no anúncio
+- Coloca até 6 fotos em cada unidade. A primeira é a principal
 - Lembra o inquilino pelo WhatsApp 5 dias antes do vencimento, com a mensagem pronta
 - Confere o valor recebido com o cobrado no dia do pagamento. Se veio a menos, o app pode cobrar só a diferença
 - Anota o medidor de luz uma vez por mês, e o app cobra só o que passou da cota
@@ -89,7 +90,7 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - Gráfico de pagamentos em dia: aluguel e luz, pelo mês em que a conta venceu. O gráfico de recebido usa o dia em que o dinheiro entrou, como o relatório da contadora.
 - Próximos 6 meses: o que vence dentro do prazo do contrato aparece separado do que depende de a pessoa continuar. Quem disse que vai sair não entra na segunda parte.
 - Caução não entra como receita. O que for descontado dele na saída entra.
-- Se o pedido não é aprovado, os documentos são apagados. Trocar a foto da unidade apaga a anterior.
+- Se o pedido não é aprovado, os documentos são apagados. Trocar ou apagar uma foto da unidade apaga o arquivo.
 - Quem já saiu: os documentos só são apagados quando o gestor manda, no aluguel encerrado. O contrato e os pagamentos ficam.
 - Pedido que a pessoa não terminou de enviar não segura a unidade. O gestor vê em Aluguéis, em "Pedidos pela metade", e pode encerrar.
 

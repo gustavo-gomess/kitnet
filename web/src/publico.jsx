@@ -42,7 +42,7 @@ export function Unidade({ id, eu }) {
   if (!u) return <Tela titulo="Não encontrei essa unidade" voltar="#/ver"><p>Ela pode ter saído da lista.</p><a className="botao" href="#/ver">Ver kitnets e boxes</a></Tela>;
   const minha = daPessoa(u);
   return <Tela titulo={u.nome} voltar={`#/ver/${u.tipo}`}>
-    {u.foto_id && <Foto id={u.foto_id} />}
+    {u.fotos.length > 1 ? <><div className="fotos" tabIndex={0} role="group" aria-label="Fotos">{u.fotos.map((f, i) => <Foto key={f} id={f} alt={`Foto ${i + 1} de ${u.fotos.length}`} />)}</div><p className="miudo">São {u.fotos.length} fotos. Arraste para o lado para ver todas.</p></> : u.foto_id && <Foto id={u.foto_id} />}
     <p className="preco grande">{reais(u.valor_centavos)} <small>por mês</small></p>
     <p>{u.descricao}</p>
     {u.cota_kwh !== null && <div className="caixa"><b>Luz incluída até {u.cota_kwh} kWh por mês</b><p>kWh é a medida que vem na conta de luz. Se usar mais do que isso, você paga só o que passou.</p></div>}

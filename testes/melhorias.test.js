@@ -244,3 +244,35 @@ test('problemas respondidos antes do histórico entram uma vez só', async () =>
     await b.fechar();
   } finally { rmSync(pasta, { recursive: true, force: true }); }
 });
+
+test('fotos da unidade: até 6, a principal primeiro, e apagar remove o arquivo', async () => {
+  const fotos = async (p = ninguem) => { const u = (await p('GET', '/unidades')).j.find((x) => x.id === 4); return [u.foto_id, u.fotos]; };
+  const por = () => gestor('PUT', '/unidades/4/fotos', JPG);
+  assert.deepEqual(await fotos(), [null, []]);
+  await soGestor('PUT', '/unidades/4/fotos', JPG);
+  assert.equal((await gestor('PUT', '/unidades/4/fotos', PDF)).status, 400);
+  assert.equal((await gestor('PUT', '/unidades/999/fotos', JPG)).status, 404);
+  const ids = [];
+  for (let i = 0; i < 4; i++) ids.push((await por()).j.id);
+  assert.deepEqual(await fotos(), [ids[0], ids]);
+  const juntas = await Promise.all([por(), por(), por()]);
+  assert.deepEqual(juntas.map((r) => r.status).sort(), [200, 200, 409], 'nem com toques juntos passa de 6');
+  const [, seis] = await fotos();
+  assert.equal(seis.length, 6);
+  assert.equal((await ninguem('GET', `/arquivos/${seis[5]}`)).status, 200, 'quem está escolhendo vê todas');
+
+  await soGestor('DELETE', `/unidades/4/fotos/${seis[1]}`);
+  const apagar = (f, u = 4) => gestor('DELETE', `/unidades/${u}/fotos/${f}`);
+  assert.equal((await apagar(seis[1], 5)).status, 404, 'foto de outra unidade');
+  const [doc] = (await locacao(1)).cobrancas.filter((c) => c.comprovante_id);
+  assert.equal((await apagar(doc.comprovante_id)).status, 404, 'por aqui não se apaga outro arquivo');
+  assert.equal((await apagar(seis[1])).status, 200);
+  assert.equal((await apagar(seis[1])).status, 404);
+  assert.equal((await apagar(seis[0])).status, 200);
+  assert.deepEqual(await fotos(), [seis[2], seis.slice(2)], 'a próxima vira a principal');
+  const nova = (await gestor('PUT', '/unidades/4/foto', JPG)).j.foto_id;
+  assert.deepEqual(await fotos(), [nova, [nova, ...seis.slice(3)]], 'trocar a principal mantém as outras');
+  for (const f of (await fotos())[1]) assert.equal((await apagar(f)).status, 200);
+  assert.deepEqual(await fotos(), [null, []]);
+  for (const f of [...seis, nova]) assert.equal(await existe(f), 0);
+});

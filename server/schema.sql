@@ -175,3 +175,9 @@ create table if not exists respostas (
 -- As que já existiam entram uma vez só, sem data, porque o app não guardava o dia.
 insert into respostas (reclamacao_id, texto, criado_em) select r.id, r.resposta, null from reclamacoes r
   where r.resposta <> '' and not exists (select 1 from respostas x where x.reclamacao_id = r.id);
+-- Mais fotos da unidade. A principal continua em unidades.foto_id.
+create table if not exists fotos_unidade (
+  id serial primary key,
+  unidade_id int not null references unidades(id) on delete cascade,
+  arquivo_id text not null unique references arquivos(id) on delete cascade
+);

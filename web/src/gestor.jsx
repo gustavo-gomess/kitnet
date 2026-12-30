@@ -106,6 +106,7 @@ export function EditarUnidade({ id, nova }) {
   if (!u && id !== 'nova') return <Tela titulo="Não encontrei" voltar="#/unidades"><p>Essa unidade não existe no app.</p><a className="botao" href="#/unidades">Ver kitnets e boxes</a></Tela>;
   return <FormUnidade key={id} u={u} nova={nova} recarregar={r} />;
 }
+const MAX_FOTOS = 6; // o mesmo limite do servidor
 function FormUnidade({ u, nova, recarregar }) {
   const [f, setF] = useState({ tipo: u?.tipo ?? 'kitnet', nome: u?.nome ?? '', descricao: u?.descricao ?? '', endereco: u?.endereco ?? '', valor: u ? semCentavos(u.valor_centavos) : '', caucao: u ? semCentavos(u.caucao_centavos) : '', oculta: u?.oculta ?? false, cota: u?.cota_kwh ?? '' });
   const [locacoes] = useDados('/locacoes');
@@ -113,9 +114,13 @@ function FormUnidade({ u, nova, recarregar }) {
   const a = useAcao();
   const c = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   return <Tela titulo={u ? u.nome : 'Nova kitnet ou box'} voltar="#/unidades">
-    {nova && <p className="bom">Salva. Agora coloque uma foto, se quiser.</p>}
+    {nova && <p className="bom">Salva. Agora coloque fotos, se quiser.</p>}
     {l && <><p>{ocupada(l)}.</p><a className="botao claro" href={`#/locacao/${l.id}`}>{l.situacao === 'ativa' ? 'Ver o aluguel' : 'Ver o pedido'}</a></>}
-    {u && <><Foto id={u.foto_id} tipo={u.tipo} /><Enviar tipo="claro" aceita="image/*" caminho={`/unidades/${u.id}/foto`} aoEnviar={recarregar}>{u.foto_id ? 'Trocar a foto' : 'Colocar uma foto'}</Enviar></>}
+    {u && <><Foto id={u.foto_id} tipo={u.tipo} />
+      {u.fotos.length < MAX_FOTOS ? <Enviar tipo="claro" aceita="image/*" caminho={`/unidades/${u.id}/fotos`} aoEnviar={recarregar}>{u.foto_id ? `Colocar mais uma foto (tem ${u.fotos.length} de ${MAX_FOTOS})` : 'Colocar uma foto'}</Enviar> : <p className="miudo">Já tem {MAX_FOTOS} fotos, que é o máximo.</p>}
+      {u.foto_id && <details><summary>Ver, trocar ou apagar fotos</summary>{u.fotos.map((f, i) => <div key={f} className="cartao"><p><b>{i === 0 ? 'Foto principal' : `Foto ${i + 1}`}</b></p><Foto id={f} alt={`Foto ${i + 1}`} />
+        {i === 0 && <Enviar tipo="claro" aceita="image/*" caminho={`/unidades/${u.id}/foto`} aoEnviar={recarregar}>Trocar a foto principal</Enviar>}
+        <Confirmar tipo="link" botao="Apagar esta foto" pergunta="Apagar esta foto?" sim="Sim, apagar" acao={async () => { await api(`/unidades/${u.id}/fotos/${f}`, { metodo: 'DELETE' }); await recarregar(); }}>{i === 0 && u.fotos.length > 1 && <p>A foto 2 passa a ser a principal.</p>}</Confirmar></div>)}</details>}</>}
     <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => {
       const corpo = { ...f, valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao || '0'), cota_kwh: f.cota };
       const x = await api(u ? `/unidades/${u.id}` : '/unidades', { metodo: u ? 'PUT' : 'POST', corpo });
@@ -130,7 +135,7 @@ function FormUnidade({ u, nova, recarregar }) {
       <Campo rotulo="Luz incluída por mês (kWh)" ajuda="O que passar disso é cobrado à parte. Deixe vazio se não cobra luz. Mudar aqui não altera contratos já feitos." inputMode="numeric" placeholder="100" {...c('cota')} />
       <label className="marca"><input type="checkbox" checked={f.oculta} onChange={(e) => setF({ ...f, oculta: e.target.checked })} /> Esconder dos interessados (em reforma, por exemplo)</label>
       <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao><Erro>{a.erro}</Erro></form>
-    {!u && <p className="miudo">Depois de salvar, você pode colocar uma foto.</p>}
+    {!u && <p className="miudo">Depois de salvar, você pode colocar até {MAX_FOTOS} fotos.</p>}
   </Tela>;
 }
 

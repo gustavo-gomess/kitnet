@@ -171,7 +171,8 @@ export function criarApp(db) {
   });
 
   // ---------- unidades ----------
-  const SQL_UNIDADE = `select u.*, not exists (select 1 from locacoes l where l.unidade_id = u.id and l.situacao in ${ABERTAS}) as livre from unidades u`;
+  // "fotos": a principal primeiro, depois as outras na ordem em que chegaram.
+  const SQL_UNIDADE = `select u.*, array_remove(array[u.foto_id] || array(select f.arquivo_id from fotos_unidade f where f.unidade_id = u.id order by f.id), null) as fotos, not exists (select 1 from locacoes l where l.unidade_id = u.id and l.situacao in ${ABERTAS}) as livre from unidades u`;
   app.get('/api/unidades', async (req, res) => {
     const todas = ['gestor', 'admin'].includes(req.eu?.papel);
     const lista = await q(`${SQL_UNIDADE} ${todas ? '' : 'where not u.oculta'} order by u.tipo desc, u.nome`);
@@ -216,6 +217,35 @@ export function criarApp(db) {
       await fn('delete from arquivos where id = $1', [u.foto_id]);
       return { foto_id: id };
     }));
+  });
+  const MAX_FOTOS = 6;
+  app.put('/api/unidades/:id/fotos', cuida, corpoArquivo[1], async (req, res) => {
+    temArquivo(req);
+    exige(tipoReal(req.body)?.startsWith('image/'), 'Envie uma foto.');
+    res.json(await tx(async (fn) => {
+      const [u] = await fn('select id, foto_id from unidades where id = $1 for update', [Number(req.params.id) || 0]);
+      exige(u, 'Unidade não encontrada.', 404);
+      const [{ n }] = await fn('select count(*)::int as n from fotos_unidade where unidade_id = $1', [u.id]);
+      exige(n + (u.foto_id ? 1 : 0) < MAX_FOTOS, `Cada unidade pode ter até ${MAX_FOTOS} fotos. Apague uma para colocar outra.`, 409);
+      const id = await guardar(req.eu.id, req.body, 'foto', { publico: true, fn });
+      await fn(u.foto_id ? 'insert into fotos_unidade (arquivo_id, unidade_id) values ($1,$2)' : 'update unidades set foto_id = $1 where id = $2', [id, u.id]);
+      return { id };
+    }));
+  });
+  // Apagar a principal põe a próxima no lugar.
+  app.delete('/api/unidades/:id/fotos/:foto', cuida, async (req, res) => {
+    await tx(async (fn) => {
+      const [u] = await fn('select id, foto_id from unidades where id = $1 for update', [Number(req.params.id) || 0]);
+      const outras = u ? await fn('select arquivo_id from fotos_unidade where unidade_id = $1 order by id', [u.id]) : [];
+      const principal = u?.foto_id === req.params.foto;
+      exige(principal || outras.some((f) => f.arquivo_id === req.params.foto), 'Essa foto já foi apagada. Abra a tela de novo.', 404);
+      if (principal) {
+        await fn('update unidades set foto_id = $1 where id = $2', [outras[0]?.arquivo_id ?? null, u.id]);
+        await fn('delete from fotos_unidade where arquivo_id = $1', [outras[0]?.arquivo_id ?? null]);
+      }
+      await fn('delete from arquivos where id = $1', [req.params.foto]);
+    });
+    res.json({ ok: true });
   });
 
   // ---------- locações ----------
