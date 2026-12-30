@@ -909,16 +909,28 @@ export function criarApp(db) {
 
   // ---------- evolução ----------
   // Os últimos 12 meses, a partir do primeiro aluguel. "recebido" é a mesma conta do relatório da contadora.
-  async function evolucao() {
+  // "tipo" mostra só kitnets ou só boxes.
+  async function evolucao(tipo = null) {
     await gerarCobrancas();
     const dia = calc.hoje();
-    const locacoes = await q(`${SQL_LOCACAO} where l.situacao in ('ativa','encerrada') order by l.inicio`);
-    const unidades = await q('select id, nome from unidades order by tipo desc, nome');
-    const cobrancas = await q("select c.*, l.unidade_id from cobrancas c join locacoes l on l.id=c.locacao_id where c.situacao<>'cancelada'");
-    const problemas = await q("select to_char(criado_em at time zone 'America/Sao_Paulo','YYYY-MM') as mes, situacao from reclamacoes");
+    const locacoes = await q(`${SQL_LOCACAO} where l.situacao in ('ativa','encerrada') and ($1::text is null or u.tipo=$1) order by l.inicio`, [tipo]);
+    const unidades = await q('select * from unidades where $1::text is null or tipo=$1 order by tipo desc, nome', [tipo]);
+    const cobrancas = await q("select c.*, l.unidade_id from cobrancas c join locacoes l on l.id=c.locacao_id join unidades u on u.id=l.unidade_id where c.situacao<>'cancelada' and ($1::text is null or u.tipo=$1)", [tipo]);
+    const problemas = await q("select to_char(r.criado_em at time zone 'America/Sao_Paulo','YYYY-MM') as mes, r.situacao from reclamacoes r join locacoes l on l.id=r.locacao_id join unidades u on u.id=l.unidade_id where $1::text is null or u.tipo=$1", [tipo]);
     const soma = (lista, valor) => lista.reduce((t, c) => t + valor(c), 0);
     const receitas = cobrancas.filter((c) => c.situacao === 'paga' && c.tipo !== 'caucao');
     const vencidas = cobrancas.filter((c) => c.situacao === 'aberta' && c.vencimento < dia);
+
+    // Aluguel e luz pelo mês em que venceram: pagos até o dia, pagos depois, ou ainda não pagos.
+    const contas = cobrancas.filter((c) => ['aluguel', 'luz'].includes(c.tipo));
+    const pagamentos = (mes) => {
+      const l = contas.filter((c) => c.vencimento.startsWith(mes)), pagas = l.filter((c) => c.situacao === 'paga');
+      return {
+        em_dia: soma(pagas.filter((c) => c.paga_em <= c.vencimento), (c) => c.valor_pago_centavos),
+        com_atraso: soma(pagas.filter((c) => c.paga_em > c.vencimento), (c) => c.valor_pago_centavos),
+        sem_pagar: soma(l.filter((c) => c.situacao === 'aberta' && c.vencimento < dia), (c) => c.valor_centavos),
+      };
+    };
 
     const moravam = (fim) => locacoes.filter((l) => l.inicio <= fim && (!l.encerrada_em || l.encerrada_em > fim));
     const meses = [], fins = [];
@@ -931,23 +943,40 @@ export function criarApp(db) {
       meses.push({
         mes, recebido: soma(recebidas, (c) => c.valor_pago_centavos), luz: soma(recebidas.filter((c) => c.tipo === 'luz'), (c) => c.valor_pago_centavos),
         falta: soma(vencidas.filter((c) => c.vencimento.startsWith(mes)), (c) => c.valor_centavos),
-        alugadas: moravam(fim).length,
+        alugadas: moravam(fim).length, ...pagamentos(mes),
         problemas: problemas.filter((p) => p.mes === mes).length,
       });
     }
     const ativas = locacoes.filter((l) => l.situacao === 'ativa');
+    // Aluguéis dos próximos 6 meses: dentro do prazo do contrato, ou só se a pessoa continuar depois dele.
+    const proximos = [];
+    for (let i = 1; i <= 6; i++) {
+      const mes = calc.somaMeses(`${dia.slice(0, 7)}-01`, i).slice(0, 7);
+      const p = { mes, contrato: 0, se_renovar: 0 };
+      for (const l of ativas) for (const m of calc.mesesDeAluguel(l.inicio, `${mes}-31`).filter((x) => x.vencimento.startsWith(mes))) {
+        if (m.vencimento <= calc.somaMeses(l.inicio, l.meses)) p.contrato += calc.valorNoMes(l, m.de);
+        else if (l.quer_renovar !== 'nao') p.se_renovar += calc.valorNoMes(l, m.de);
+      }
+      proximos.push(p);
+    }
+    const comPedido = (await q("select unidade_id from locacoes where situacao in ('analise','assinar','conferir')")).map((l) => l.unidade_id);
+    const vazias = unidades.filter((u) => !u.oculta && !ativas.some((l) => l.unidade_id === u.id));
     const daUnidade = (u) => receitas.filter((c) => c.unidade_id === u.id && c.paga_em.slice(0, 7) >= meses[0]?.mes);
     return {
+      proximos,
+      a_vencer: soma(cobrancas.filter((c) => c.situacao === 'aberta' && c.tipo !== 'caucao' && c.vencimento >= dia && c.vencimento.startsWith(dia.slice(0, 7))), (c) => c.valor_centavos),
+      vazias: vazias.map((u) => ({ id: u.id, nome: u.nome, valor: u.valor_centavos, pedido: comPedido.includes(u.id), desde: locacoes.filter((l) => l.unidade_id === u.id && l.encerrada_em).map((l) => l.encerrada_em).sort().at(-1) ?? null })),
       meses, total: unidades.length, alugadas: ativas.length, por_mes: soma(ativas, (l) => calc.valorNoMes(l, calc.hoje())),
       atrasado: soma(vencidas, (c) => calc.valorHoje(c)), problemas: problemas.filter((p) => p.situacao !== 'resolvida').length,
       devedores: locacoes.map((l) => ({ id: l.id, inquilino: l.inquilino, unidade: l.unidade, saiu: l.situacao === 'encerrada', valor: soma(vencidas.filter((c) => c.locacao_id === l.id), (c) => calc.valorHoje(c)) })).filter((l) => l.valor > 0).sort((a, b) => b.valor - a.valor),
       caucoes: soma(cobrancas.filter((c) => c.tipo === 'caucao' && c.situacao === 'paga' && ativas.some((l) => l.id === c.locacao_id)), (c) => c.valor_pago_centavos),
       terminam: ativas.map((l) => ({ id: l.id, inquilino: l.inquilino, unidade: l.unidade, fim: calc.somaMeses(l.inicio, l.meses) })).filter((l) => l.fim <= calc.somaDias(dia, 60)).sort((a, b) => (a.fim < b.fim ? -1 : 1)),
-      unidades: unidades.map((u) => ({ nome: u.nome, recebido: soma(daUnidade(u), (c) => c.valor_pago_centavos), meses: fins.filter((f) => moravam(f).some((l) => l.unidade_id === u.id)).length })).sort((a, b) => b.recebido - a.recebido),
+      unidades: unidades.map((u) => ({ id: u.id, nome: u.nome, recebido: soma(daUnidade(u), (c) => c.valor_pago_centavos), meses: fins.filter((f) => moravam(f).some((l) => l.unidade_id === u.id)).length })).sort((a, b) => b.recebido - a.recebido),
     };
   }
-  app.get('/api/evolucao', gestor, async (req, res) => {
-    const e = await evolucao();
+  // O administrador também acompanha, mas só olha.
+  app.get('/api/evolucao', cuida, async (req, res) => {
+    const e = await evolucao(['kitnet', 'box'].includes(req.query.tipo) ? req.query.tipo : null);
     if (req.query.formato !== 'pdf') return res.json(e);
     res.attachment(`evolucao-${calc.hoje()}.pdf`).send(await evolucaoPDF({ ...e, dono: (await lerAjustes()).nome }));
   });

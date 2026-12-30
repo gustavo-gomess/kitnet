@@ -42,3 +42,19 @@ test('evolução: um ano de movimento bate com os outros relatórios', async () 
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.equal((await ler('11900000002', '/evolucao')).status, 403, 'inquilino não vê');
 });
+
+test('gestão: gráficos batem entre si e o filtro separa kitnets de boxes', async () => {
+  const ver = async (c) => (await ler('11900000001', c)).json();
+  const [tudo, kitnet, box] = [await ver('/evolucao'), await ver('/evolucao?tipo=kitnet'), await ver('/evolucao?tipo=box')];
+  const soma = (e, k) => e.meses.reduce((t, m) => t + m[k], 0);
+  for (const k of ['recebido', 'em_dia', 'com_atraso', 'sem_pagar', 'alugadas', 'problemas']) assert.equal(soma(kitnet, k) + soma(box, k), soma(tudo, k), k);
+  for (const k of ['total', 'alugadas', 'por_mes', 'atrasado', 'a_vencer', 'caucoes']) assert.equal(kitnet[k] + box[k], tudo[k], k);
+  assert.ok(soma(tudo, 'em_dia') > 0 && soma(tudo, 'com_atraso') > 0 && soma(tudo, 'sem_pagar') > 0);
+  assert.equal(tudo.vazias.length, tudo.total - tudo.alugadas);
+  assert.ok(tudo.vazias.find((u) => u.nome === 'Kitnet 4').desde, 'mostra desde quando está livre');
+  assert.equal(tudo.proximos.length, 6);
+  // cada locação tem um vencimento por mês: contrato + "se continuar" = aluguel mensal de quem não disse que vai sair
+  for (const m of tudo.proximos) assert.equal(m.contrato + m.se_renovar, tudo.por_mes, m.mes);
+  assert.ok(tudo.proximos.at(-1).se_renovar > 0 && tudo.proximos[0].contrato > 0);
+  assert.deepEqual(await ver('/evolucao?tipo=outro'), tudo, 'filtro desconhecido mostra tudo');
+});

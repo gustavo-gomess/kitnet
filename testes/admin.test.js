@@ -47,6 +47,7 @@ test('só o administrador entra no configurador, e nada secreto sai dele', async
     if (l[0]) assert.equal((await admin('GET', `/admin/${t.id}/${l[0].id}`)).status, 200, t.id);
   }
   assert.equal((await admin('GET', '/painel')).status, 403, 'o administrador não é gestor');
+  assert.equal((await admin('GET', '/evolucao')).status, 200, 'mas acompanha os gráficos');
 });
 
 test('usuários: corrige dados, troca a senha e não aceita coluna escondida', async () => {

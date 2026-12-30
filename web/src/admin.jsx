@@ -8,6 +8,7 @@ export function Inicio({ sair }) {
   if (!d) return <Tela titulo="Configurador"><Carregando erro={erro} tentar={r} /></Tela>;
   return <Tela titulo="Configurador">
     <p className="caixa atencao">Aqui você muda o banco direto. Vale na hora para todo mundo, e o app não avisa ninguém.</p>
+    <a className="botao claro" href="#/gestao">Ver acompanhamento e gráficos</a>
     <h2>Registros</h2>
     <ul className="lista">{d.map((t) => <li key={t.id}><a href={`#/tabela/${t.id}`}><span>{t.nome}<small>{t.ajuda}</small></span><b>{t.total}</b></a></li>)}</ul>
     <h2>Configuração</h2>
