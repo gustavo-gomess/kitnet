@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as calc from './calculos.js';
 import { codigoPix } from './pix.js';
 import * as asaas from './asaas.js';
+import { rotasAdmin } from './admin.js';
 import { MODELOS_ZAP, enviarZap, zapLigado } from './whatsapp.js';
 import { MODELOS, preencher, contratoPDF, relatorioPDF, evolucaoPDF } from './contrato.js';
 
@@ -63,6 +64,8 @@ export function criarApp(db) {
   });
   const logado = (req, _res, next) => { exige(req.eu, 'Entre com seu celular e senha.', 401); next(); };
   const gestor = (req, _res, next) => { exige(req.eu, 'Entre com seu celular e senha.', 401); exige(req.eu.papel === 'gestor', 'Só o gestor pode fazer isso.', 403); next(); };
+  // Unidades e dados do dono: o administrador usa as mesmas telas.
+  const cuida = (req, res, next) => (req.eu?.papel === 'admin' ? next() : gestor(req, res, next));
 
   async function abrirSessao(res, id) {
     const t = randomBytes(32).toString('hex');
@@ -149,7 +152,7 @@ export function criarApp(db) {
   // ---------- unidades ----------
   const SQL_UNIDADE = `select u.*, not exists (select 1 from locacoes l where l.unidade_id = u.id and l.situacao in ${ABERTAS}) as livre from unidades u`;
   app.get('/api/unidades', async (req, res) => {
-    const todas = req.eu?.papel === 'gestor';
+    const todas = ['gestor', 'admin'].includes(req.eu?.papel);
     const lista = await q(`${SQL_UNIDADE} ${todas ? '' : 'where not u.oculta'} order by u.tipo desc, u.nome`);
     res.json(lista);
   });
@@ -166,12 +169,12 @@ export function criarApp(db) {
     return [b.tipo, nome, texto(b.descricao), valor, caucao, Boolean(b.oculta), cota];
   };
   const nomeLivre = (lista, nome, id) => exige(!lista.some((u) => u.id !== id && u.nome.toLowerCase() === nome.toLowerCase()), `Já existe uma unidade chamada "${nome}". Escolha outro nome.`, 409);
-  app.post('/api/unidades', gestor, async (req, res) => {
+  app.post('/api/unidades', cuida, async (req, res) => {
     const dados = dadosUnidade(req.body);
     nomeLivre(await q('select id, nome from unidades'), dados[1]);
     res.json((await q('insert into unidades (tipo,nome,descricao,valor_centavos,caucao_centavos,oculta,cota_kwh) values ($1,$2,$3,$4,$5,$6,$7) returning *', dados))[0]);
   });
-  app.put('/api/unidades/:id', gestor, async (req, res) => {
+  app.put('/api/unidades/:id', cuida, async (req, res) => {
     const dados = dadosUnidade(req.body);
     const lista = await q(SQL_UNIDADE);
     const atual = lista.find((u) => u.id === Number(req.params.id));
@@ -180,7 +183,7 @@ export function criarApp(db) {
     exige(atual.livre || atual.tipo === dados[0], 'Não dá para trocar entre kitnet e box agora: esta unidade tem um aluguel ou pedido em andamento. Troque depois que ele terminar.', 409);
     res.json((await q('update unidades set tipo=$1,nome=$2,descricao=$3,valor_centavos=$4,caucao_centavos=$5,oculta=$6,cota_kwh=$7 where id=$8 returning *', [...dados, atual.id]))[0]);
   });
-  app.put('/api/unidades/:id/foto', gestor, corpoArquivo[1], async (req, res) => {
+  app.put('/api/unidades/:id/foto', cuida, corpoArquivo[1], async (req, res) => {
     temArquivo(req);
     exige(tipoReal(req.body)?.startsWith('image/'), 'Envie uma foto.');
     const id = await guardar(req.eu.id, req.body, 'foto', { publico: true });
@@ -228,7 +231,7 @@ export function criarApp(db) {
   const verCobranca = (c) => ({ ...c, valor_hoje: calc.valorHoje(c), faltam: calc.dias(calc.hoje(), c.vencimento) });
 
   app.get('/api/locacoes', logado, async (req, res) => {
-    const dele = req.eu.papel !== 'gestor';
+    const dele = req.eu.papel === 'inquilino';
     const lista = await q(`${SQL_LOCACAO} ${dele ? 'where l.inquilino_id = $1' : "where l.situacao <> 'documentos'"} order by l.id desc`, dele ? [req.eu.id] : []);
     res.json(dele ? await Promise.all(lista.map(detalhes)) : lista);
   });
@@ -825,7 +828,7 @@ export function criarApp(db) {
     await q('delete from sessoes where usuario_id=$1', [l.inquilino_id]);
     res.json({ senha });
   });
-  app.get('/api/ajustes', gestor, async (_req, res) => res.json(await lerAjustes()));
+  app.get('/api/ajustes', cuida, async (_req, res) => res.json(await lerAjustes()));
   const sem55 = (n) => (/^55\d{10,11}$/.test(n) ? n.slice(2) : n);
   // Devolve a chave Pix do jeito que o banco espera, ou null se não parece uma chave.
   function chavePix(v) {
@@ -837,7 +840,7 @@ export function criarApp(db) {
     if (calc.cpfValido(n) || n.length === 14) return n; // 11 números podem ser CPF ou celular: CPF válido vem primeiro
     return /^[1-9]{2}9\d{8}$/.test(sem55(n)) ? `+55${sem55(n)}` : null;
   }
-  app.put('/api/ajustes', gestor, async (req, res) => {
+  app.put('/api/ajustes', cuida, async (req, res) => {
     const antes = await lerAjustes();
     const novos = [];
     // Confere tudo antes de gravar, para um erro no meio não salvar pela metade.
@@ -936,6 +939,8 @@ export function criarApp(db) {
     res.attachment(`evolucao-${calc.hoje()}.pdf`).send(await evolucaoPDF({ ...e, dono: (await lerAjustes()).nome }));
   });
 
+  rotasAdmin(app, { q, tx, exige, centavos, numeros, hashSenha, SENHA });
+
   // ---------- telas e erros ----------
   app.use('/api', () => { throw new Aviso('Endereço não encontrado.', 404); });
   const dist = fileURLToPath(new URL('../web/dist', import.meta.url));
@@ -965,4 +970,19 @@ export async function garantirGestor(db, { celular, senha, nome = 'Gestor', troc
     await fn('delete from sessoes where usuario_id = $1', [u.id]);
   });
   console.warn('A senha do gestor agora é a que está em GESTOR_SENHA. Apague GESTOR_TROCAR_SENHA, senão a senha volta para essa toda vez que o app ligar.');
+}
+
+// O administrador é um só, e quem manda nele é a configuração: mudar as duas linhas muda o acesso, apagar as duas desliga.
+export async function garantirAdmin(db, { celular, senha }) {
+  const [atual] = await db.q("select * from usuarios where papel='admin' order by id limit 1");
+  const trocar = (c, hash) => db.tx(async (fn) => {
+    await fn('update usuarios set celular=$2, senha_hash=$3, erros=0, bloqueado_ate=null where id=$1', [atual.id, c, hash]);
+    await fn('delete from sessoes where usuario_id=$1', [atual.id]);
+  });
+  if (!celular && !senha) { if (atual) await trocar(atual.celular, await hashSenha(randomBytes(32).toString('hex'))); return; }
+  const c = numeros(celular);
+  if (!/^\d{10,11}$/.test(c) || !/^\d{4,6}$/.test(String(senha))) throw new Error('ADMIN_CELULAR precisa ter DDD + número, e ADMIN_SENHA precisa ter de 4 a 6 números.');
+  if ((await db.q("select 1 from usuarios where celular=$1 and papel<>'admin'", [c])).length) throw new Error('O celular em ADMIN_CELULAR já é de outra pessoa do app. Coloque outro.');
+  if (!atual) await db.q("insert into usuarios (papel,nome,celular,senha_hash) values ('admin','Administrador',$1,$2)", [c, await hashSenha(String(senha))]);
+  else if (atual.celular !== c || !(await senhaCerta(String(senha), atual.senha_hash))) await trocar(c, await hashSenha(String(senha)));
 }

@@ -88,11 +88,11 @@ export function Chamados() {
 // Quem está na unidade agora: aluguel ou pedido em andamento.
 const noLugar = (locacoes, u) => locacoes?.find((l) => l.unidade_id === u.id && !['recusada', 'encerrada'].includes(l.situacao));
 const ocupada = (l) => !l ? 'Ocupada' : l.situacao === 'ativa' ? `Alugada para ${l.inquilino}` : `Pedido de ${l.inquilino}`;
-export function Unidades() {
+export function Unidades({ voltar }) {
   const [d, r, erro] = useDados('/unidades');
   const [locacoes] = useDados('/locacoes');
-  if (!d) return <Tela titulo="Kitnets e boxes"><Carregando erro={erro} tentar={r} /></Tela>;
-  return <Tela titulo="Kitnets e boxes"><a className="botao" href="#/editar/nova">Cadastrar kitnet ou box</a>{!d.length && <p>Nenhuma kitnet ou box ainda. Cadastre a primeira para ela aparecer para os interessados.</p>}
+  if (!d) return <Tela titulo="Kitnets e boxes" voltar={voltar}><Carregando erro={erro} tentar={r} /></Tela>;
+  return <Tela titulo="Kitnets e boxes" voltar={voltar}><a className="botao" href="#/editar/nova">Cadastrar kitnet ou box</a>{!d.length && <p>Nenhuma kitnet ou box ainda. Cadastre a primeira para ela aparecer para os interessados.</p>}
     {['kitnet', 'box'].map((t) => { const l = d.filter((u) => u.tipo === t); return l.length > 0 && <div key={t}><h2>{t === 'kitnet' ? 'Kitnets' : 'Boxes'}</h2><ul className="lista">{l.map((u) => <li key={u.id}><a href={`#/editar/${u.id}`}><span>{u.nome}<small>{!u.livre ? ocupada(noLugar(locacoes, u)) : u.oculta ? 'Escondida' : 'Livre'}</small></span><b>{reais(u.valor_centavos)}</b></a></li>)}</ul></div>; })}
   </Tela>;
 }
@@ -431,11 +431,11 @@ export function Relatorio({ inicial }) {
   </Tela>;
 }
 
-export function Dados({ modelos }) {
+export function Dados({ modelos, titulo = 'Meus dados e Pix' }) {
   const [d, r, erro] = useDados('/ajustes');
   if (!d) return <Tela voltar="#/mais"><Carregando erro={erro} tentar={r} /></Tela>;
   return modelos ? <Form d={d} titulo="Texto dos contratos" linhas={18} campos={[['modelo_kitnet', 'Contrato de kitnet', 'Os pedaços entre {{ }} são trocados sozinhos. Não apague esses pedaços. Para voltar ao texto original do app, deixe o campo vazio e salve.'], ['modelo_box', 'Contrato de box', 'Aqui também: campo vazio volta ao texto original quando você salva.'], ['modelo_renovacao', 'Renovação do contrato', 'O termo que a pessoa assina para continuar. Campo vazio volta ao texto original.']]} />
-    : <Form d={d} titulo="Meus dados e Pix" campos={[['nome', 'Seu nome completo', 'Aparece no contrato e no Pix.'], ['documento', 'Seu CPF ou CNPJ', ''], ['whatsapp', 'Seu WhatsApp com DDD', 'Os inquilinos falam com você por ele.'], ['pix_chave', 'Sua chave Pix', 'CPF, CNPJ, e-mail, chave aleatória ou celular com DDD.'], ['cidade', 'Sua cidade', ''], ['luz_preco', 'Preço de cada kWh a mais (R$)', 'Para cobrar a luz que passar da cota. Exemplo: 0,95. Veja o valor na conta da distribuidora.']]} />;
+    : <Form d={d} titulo={titulo} campos={[['nome', 'Seu nome completo', 'Aparece no contrato e no Pix.'], ['documento', 'Seu CPF ou CNPJ', ''], ['whatsapp', 'Seu WhatsApp com DDD', 'Os inquilinos falam com você por ele.'], ['pix_chave', 'Sua chave Pix', 'CPF, CNPJ, e-mail, chave aleatória ou celular com DDD.'], ['cidade', 'Sua cidade', ''], ['luz_preco', 'Preço de cada kWh a mais (R$)', 'Para cobrar a luz que passar da cota. Exemplo: 0,95. Veja o valor na conta da distribuidora.']]} />;
 }
 function Form({ d, titulo, campos, linhas }) {
   const mostrar = (x) => ({ ...x, luz_preco: x.luz_preco.replace('.', ',') });

@@ -156,3 +156,6 @@ alter table avisos add column if not exists celular text;
 alter table avisos add column if not exists modelo text;
 alter table avisos add column if not exists valores jsonb;
 alter table avisos add column if not exists erro text;
+-- Administrador: quem cuida do app. Usa só o configurador.
+alter table usuarios drop constraint if exists usuarios_papel_check;
+alter table usuarios add constraint usuarios_papel_check check (papel in ('gestor','inquilino','admin'));
