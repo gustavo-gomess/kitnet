@@ -2,7 +2,7 @@
 
 App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular, pelo navegador, e pode ser instalado como aplicativo (PWA).
 
-**Situação:** funciona no computador local. Ainda não foi publicado. O Asaas, o Gov.br e o envio automático pelo WhatsApp foram testados só com simulação.
+**Situação:** há uma versão de teste publicada no Render e no Neon, nos planos grátis e só com dados inventados. Ainda não é usada por inquilinos de verdade. O Asaas, o Gov.br e o envio automático pelo WhatsApp foram testados só com simulação.
 
 ## O que faz
 
