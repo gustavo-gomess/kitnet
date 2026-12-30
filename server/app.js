@@ -25,6 +25,7 @@ async function senhaCerta(s, guardada) {
 class Aviso extends Error { constructor(texto, status = 400, campo) { super(texto); this.status = status; this.campo = campo; } }
 const exige = (cond, texto, status, campo) => { if (!cond) throw new Aviso(texto, status, campo); };
 const SENHA = /^\d{6}$/; // a tela de entrar só aceita 6 números
+const senhaSorteada = () => String(randomInt(1_000_000)).padStart(6, '0');
 const numeros = (s) => String(s ?? '').replace(/\D/g, '');
 const texto = (s, max = 500) => String(s ?? '').trim().slice(0, max);
 const centavos = (n, rotulo, min = 0) => { exige(Number.isInteger(n) && n >= min && n <= 100_000_000, `Confira o valor: ${rotulo}. Digite só o número, como 800,50.`); return n; };
@@ -251,6 +252,7 @@ export function criarApp(db) {
   // ---------- locações ----------
   // Luz: antes do contrato mostra a cota da unidade; depois dele vale só a que foi combinada (vazia = não cobra).
   const SQL_LOCACAO = `select l.*, u.nome as unidade, u.tipo, u.descricao as unidade_descricao, u.endereco as unidade_endereco, u.valor_centavos as unidade_valor, u.caucao_centavos as unidade_caucao, u.cota_kwh as unidade_cota,
+    exists (select 1 from documentos d where d.locacao_id = l.id) as tem_documentos,
     case when l.situacao in ('documentos','analise') then u.cota_kwh else l.cota_kwh end as cota,
     p.nome as inquilino, p.celular, p.cpf from locacoes l join unidades u on u.id = l.unidade_id join usuarios p on p.id = l.inquilino_id`;
   async function locacao(req, situacoes) {
@@ -309,6 +311,30 @@ export function criarApp(db) {
     exige(u?.livre, 'Essa unidade acabou de ser reservada. Escolha outra.', 409);
     const [ja] = await q("select id from locacoes where inquilino_id = $1 and unidade_id = $2 and situacao = 'documentos'", [req.eu.id, u.id]);
     res.json(ja ?? (await q('insert into locacoes (unidade_id, inquilino_id) values ($1,$2) returning id', [u.id, req.eu.id]))[0]);
+  });
+
+  // Quem já mora lá: o gestor cria o acesso e o pedido de uma vez, sem documentos. Daí em diante é o caminho de sempre.
+  app.post('/api/moradores', gestor, async (req, res) => {
+    const nome = texto(req.body.nome, 100), celular = numeros(req.body.celular), cpf = numeros(req.body.cpf);
+    exige(nome.length >= 3, 'Escreva o nome completo da pessoa.', 400, 'nome');
+    exige(/^\d{10,11}$/.test(celular), 'Confira o celular. Escreva o DDD e o número.', 400, 'celular');
+    exige(calc.cpfValido(cpf), 'Esse CPF não está certo. Confira os números.', 400, 'cpf');
+    const [u] = await q(`${SQL_UNIDADE} where u.id = $1`, [Number(req.body.unidade_id) || 0]); // pode estar escondida do anúncio
+    exige(u, 'Escolha a kitnet ou o box.', 400, 'unidade_id');
+    const ocupada = `${u.nome} já tem um aluguel ou pedido em andamento. Escolha outra.`;
+    exige(u.livre, ocupada, 409, 'unidade_id');
+    const senha = senhaSorteada(), hash = await hashSenha(senha);
+    try {
+      const id = await tx(async (fn) => {
+        const [p] = await fn("insert into usuarios (papel, nome, celular, cpf, senha_hash) values ('inquilino',$1,$2,$3,$4) on conflict (celular) do nothing returning id", [nome, celular, cpf, hash]);
+        exige(p, 'Esse celular já tem cadastro no app, e nada foi mudado nele. Confira o número. Se for mesmo o da pessoa, peça para ela entrar no app e fazer o pedido.', 409, 'celular');
+        return (await fn("insert into locacoes (unidade_id, inquilino_id, situacao) values ($1,$2,'analise') returning id", [u.id, p.id]))[0].id;
+      });
+      res.json({ id, senha });
+    } catch (e) {
+      if (e.code === '23505') throw new Aviso(ocupada, 409, 'unidade_id');
+      throw e;
+    }
   });
 
   app.put('/api/locacoes/:id/cpf', logado, async (req, res) => {
@@ -975,7 +1001,7 @@ export function criarApp(db) {
   });
   app.post('/api/locacoes/:id/senha', gestor, async (req, res) => {
     const l = await locacao(req);
-    const senha = String(randomInt(1_000_000)).padStart(6, '0');
+    const senha = senhaSorteada();
     await q('update usuarios set senha_hash=$2, erros=0, bloqueado_ate=null where id=$1', [l.inquilino_id, await hashSenha(senha)]);
     await q('delete from sessoes where usuario_id=$1', [l.inquilino_id]);
     res.json({ senha });

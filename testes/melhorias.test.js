@@ -385,3 +385,39 @@ test('dia do vencimento: contrato, cobranças, luz, renovação e próximos mese
   assert.deepEqual([termo.inicio, termo.fim], [somaMeses(inicio, 4), somaMeses(inicio, 10)]);
   assert.ok(termo.contrato_texto.includes(`todo dia 19. O primeiro vencimento com este valor é em ${br(venc(5))}`));
 });
+
+test('quem já mora: o gestor cadastra, a pessoa entra com a senha sorteada, e o caminho segue normal', async () => {
+  const dados = { unidade_id: 5, nome: 'Rosa Inventada', celular: '(11) 93333-3333', cpf: '390.533.447-05' };
+  const cadastrar = (x = {}) => gestor('POST', '/moradores', { ...dados, ...x });
+  await soGestor('POST', '/moradores', dados);
+  for (const [x, campo] of [[{ nome: 'R' }, 'nome'], [{ celular: '123' }, 'celular'], [{ cpf: '111' }, 'cpf'], [{ unidade_id: 999 }, 'unidade_id']]) assert.deepEqual([(await cadastrar(x)).status, (await cadastrar(x)).j.campo], [400, campo]);
+  assert.deepEqual([(await cadastrar({ unidade_id: 1 })).status, await quantos("usuarios where celular = '11933333333'")], [409, 0], 'unidade ocupada');
+
+  // celular de outra pessoa, ou do gestor: a conta que existe não muda
+  const conta = async (c) => (await db.q('select * from usuarios where celular = $1', [c]))[0];
+  for (const c of ['11900000002', '11900000001']) {
+    const antes = await conta(c), n = await quantos('locacoes');
+    const r = await cadastrar({ celular: c });
+    assert.deepEqual([r.status, r.j.campo], [409, 'celular']);
+    assert.deepEqual([await conta(c), await quantos('locacoes')], [antes, n]);
+  }
+  // dois toques juntos: um cadastro só
+  const dois = await Promise.all([cadastrar(), cadastrar({ celular: '11933333334' })]);
+  assert.deepEqual(dois.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(await quantos("usuarios where nome = 'Rosa Inventada'"), 1, 'quem perdeu não deixa conta solta');
+  const { id, senha } = dois.find((r) => r.status === 200).j;
+  assert.match(senha, /^\d{6}$/);
+
+  const rosa = pessoa(), celular = (await locacao(id)).celular;
+  assert.equal((await rosa('POST', '/entrar', { celular, senha })).status, 200);
+  const l = await locacao(id, rosa);
+  assert.deepEqual([l.situacao, l.tem_documentos, l.documentos.length], ['analise', false, 0]);
+  const inicio = somaMeses(somaDias(hoje(), -5), -3);
+  assert.equal((await gestor('POST', `/locacoes/${id}/aprovar`, { inicio, meses: 12, valor_centavos: 72000, caucao_centavos: 72000, multa_centavos: 72000 })).status, 200);
+  assert.match((await locacao(id, rosa)).contrato_texto, /Rosa Inventada, CPF 390\.533\.447-05/);
+  await gestor('PUT', `/locacoes/${id}/assinado`, JPG);
+  assert.equal((await gestor('POST', `/locacoes/${id}/ativar`, { ja_pagos: true })).status, 200);
+  const { cobrancas } = await locacao(id, rosa);
+  assert.equal(cobrancas.filter((c) => c.situacao === 'paga').length, 4, 'caução e 3 aluguéis');
+  assert.ok(cobrancas.every((c) => c.situacao === 'paga' || c.vencimento >= hoje()));
+});

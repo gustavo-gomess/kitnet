@@ -36,7 +36,7 @@ function Situacao({ l, recarregar }) {
   const abertas = l.cobrancas.filter((c) => c.situacao === 'aberta');
   const textos = {
     documentos: ['Termine seu pedido', oQueFalta(l), <Botao onClick={() => avancar(`#/pedido/${l.id}`)}>Continuar</Botao>, desistir],
-    analise: ['Pedido enviado', 'Agora é só esperar. O dono vai olhar seus documentos. A resposta aparece aqui nesta tela. Ele também pode chamar você no WhatsApp.', desistir],
+    analise: !l.tem_documentos ? ['Cadastro feito', 'O dono fez seu cadastro. Agora é só esperar o contrato. Ele aparece aqui nesta tela.'] : ['Pedido enviado', 'Agora é só esperar. O dono vai olhar seus documentos. A resposta aparece aqui nesta tela. Ele também pode chamar você no WhatsApp.', desistir],
     assinar: ['Pedido aprovado!', 'Falta assinar o contrato. O app mostra como fazer.', <Botao onClick={() => avancar(`#/contrato/${l.id}`)}>Assinar o contrato</Botao>, desistir],
     conferir: ['Contrato enviado', 'Agora é só esperar o dono conferir o contrato. A resposta aparece aqui nesta tela.'],
     recusada: ['Pedido encerrado', l.motivo],

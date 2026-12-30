@@ -34,7 +34,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Baixa o relatório do mês para a contadora em PDF ou planilha
 - Acompanha tudo no menu **Gestão**, com filtro de kitnets e boxes: recebido por mês, quem paga em dia, quem está atrasado, o que está vazio, recebido por unidade e aluguéis dos próximos 6 meses. Também em PDF
 - No primeiro acesso, segue um guia passo a passo: preenche os dados, cadastra unidades e treina um pedido e um pagamento de exemplo. Dá para parar, continuar e rever em Mais > Aprender a usar o app
-- Traz para o app quem já mora lá: ao começar o aluguel, marca que os aluguéis antigos e o caução já foram pagos
+- Traz para o app quem já mora lá: cadastra a pessoa com nome, celular e CPF, sem documentos, e manda a senha que o app sorteia. Ao começar o aluguel, marca que os aluguéis antigos e o caução já foram pagos
 - Vê em Gestão o que já funciona e o que pode vir em uma próxima etapa
 - Troca a própria senha em Mais > Trocar minha senha
 
