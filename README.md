@@ -19,7 +19,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Tela inicial com o que resolver hoje: pedidos, pagamentos e problemas
 - Se a pessoa avisou que pagou e o dinheiro não chegou, toca em "Não caiu na conta", e o app pede para ela conferir
 - Desfaz um recebido marcado por engano
-- Cadastra unidades, aprova pedidos e gera o contrato em PDF
+- Cadastra unidades, aprova pedidos e gera o contrato em PDF, com o endereço completo da unidade. O endereço não aparece no anúncio
 - Lembra o inquilino pelo WhatsApp 5 dias antes do vencimento, com a mensagem pronta
 - Confere o valor recebido com o cobrado no dia do pagamento. Se veio a menos, o app pode cobrar só a diferença
 - Anota o medidor de luz uma vez por mês, e o app cobra só o que passou da cota

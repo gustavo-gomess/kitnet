@@ -105,7 +105,7 @@ export function EditarUnidade({ id, nova }) {
   return <FormUnidade key={id} u={u} nova={nova} recarregar={r} />;
 }
 function FormUnidade({ u, nova, recarregar }) {
-  const [f, setF] = useState({ tipo: u?.tipo ?? 'kitnet', nome: u?.nome ?? '', descricao: u?.descricao ?? '', valor: u ? semCentavos(u.valor_centavos) : '', caucao: u ? semCentavos(u.caucao_centavos) : '', oculta: u?.oculta ?? false, cota: u?.cota_kwh ?? '' });
+  const [f, setF] = useState({ tipo: u?.tipo ?? 'kitnet', nome: u?.nome ?? '', descricao: u?.descricao ?? '', endereco: u?.endereco ?? '', valor: u ? semCentavos(u.valor_centavos) : '', caucao: u ? semCentavos(u.caucao_centavos) : '', oculta: u?.oculta ?? false, cota: u?.cota_kwh ?? '' });
   const [locacoes] = useDados('/locacoes');
   const l = u && noLugar(locacoes, u);
   const a = useAcao();
@@ -122,6 +122,7 @@ function FormUnidade({ u, nova, recarregar }) {
       <div className="duas" role="radiogroup" aria-label="Tipo">{['kitnet', 'box'].map((t) => <button type="button" role="radio" aria-checked={f.tipo === t} key={t} className={f.tipo === t ? 'ativo' : ''} onClick={() => setF({ ...f, tipo: t })}>{t === 'kitnet' ? 'Kitnet' : 'Box'}</button>)}</div>
       <Campo rotulo="Nome" placeholder="Exemplo: Kitnet 1" {...c('nome')} />
       <Campo rotulo="Como é" linhas={3} placeholder="Tamanho, andar, o que está incluso" {...c('descricao')} />
+      <Campo rotulo="Endereço completo" ajuda="Aparece no contrato, não no anúncio. Mudar aqui não altera contratos já feitos." placeholder="Rua, número, bairro e cidade" maxLength={200} {...c('endereco')} />
       <Valor rotulo="Aluguel por mês (R$)" placeholder="800,00" {...c('valor')} />
       <Valor rotulo="Caução (R$)" ajuda={`Dinheiro que você guarda e devolve quando a pessoa sair.${f.tipo === 'kitnet' ? ' No máximo 3 aluguéis.' : ''} Deixe vazio se não cobra.`} placeholder="Sem caução" {...c('caucao')} />
       <Campo rotulo="Luz incluída por mês (kWh)" ajuda="O que passar disso é cobrado à parte. Deixe vazio se não cobra luz. Mudar aqui não altera contratos já feitos." inputMode="numeric" placeholder="100" {...c('cota')} />
@@ -147,6 +148,8 @@ function Vencidos({ inicio }) {
   const n = quantosVencidos(inicio);
   return n > 0 && <p className="caixa atencao">O início é {dataBR(inicio)}. {n === 1 ? '1 aluguel já venceu e vai aparecer como atrasado' : `${n} aluguéis já venceram e vão aparecer como atrasados`} quando o aluguel começar.</p>;
 }
+// Sem endereço o contrato também sai, então só avisa. O que foi preenchido na tela fica guardado.
+const SemEndereco = ({ l }) => !l.unidade_endereco && <div className="caixa atencao"><p>Falta o endereço completo ({l.unidade}). Sem ele, o contrato sai só com o nome da unidade.</p><a className="botao claro" href={`#/editar/${l.unidade_id}`}>Colocar o endereço</a></div>;
 const NOME_DOC = { frente: 'Documento (frente)', verso: 'Documento (verso)', renda: 'Comprovante de renda' };
 export function Locacao({ id }) {
   const [l, r, erro] = useDados(`/locacoes/${id}`);
@@ -211,7 +214,7 @@ function Aprovar({ l, feito }) {
     <p>{l.unidade}, para {l.inquilino}</p><p>De {dataBR(resumo.inicio)} até {dataBR(somaMeses(resumo.inicio, resumo.meses))} ({resumo.meses} {resumo.meses === 1 ? 'mês' : 'meses'})</p>
     <p>Aluguel por mês: <b>{reais(resumo.valor_centavos)}</b></p><p>Caução: <b>{reais(resumo.caucao_centavos)}</b></p><p>Multa cheia por sair antes: <b>{reais(resumo.multa_centavos)}</b></p>
     {l.unidade_cota !== null && <p>Luz incluída: <b>{l.unidade_cota} kWh por mês</b></p>}
-    <Vencidos inicio={resumo.inicio} /><p>Ao confirmar, a pessoa já pode assinar.</p>
+    <Vencidos inicio={resumo.inicio} /><SemEndereco l={l} /><p>Ao confirmar, a pessoa já pode assinar.</p>
     <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await aprovar(resumo); esquecer(chave); await feito(); fechar(); scrollTo(0, 0); })}>Confirmar</Botao>
     <Botao tipo="claro" disabled={a.ocupado} onClick={() => { a.setErro(''); fechar(); }}>Voltar e corrigir</Botao><Erro>{a.erro}</Erro></div>;
   return <>{l.situacao === 'analise' && <><h2>1. Veja os documentos</h2><Docs l={l} /><h2>2. Combine o contrato</h2></>}
@@ -274,7 +277,7 @@ function Renovar({ l, feito }) {
     <Devolver post={post} />{cancelar}</div>;
   if (l.renovado_de) return <p className="caixa">Contrato renovado até {dataBR(l.fim)}. A partir de {dataBR(l.renovado_de)}, o aluguel é de {reais(l.valor_centavos)}.</p>;
   if (conferindo) return <div className="pergunta" ref={aoCentro}><p><b>Confira antes de mandar a renovação</b></p>
-    <p>{l.unidade}, para {l.inquilino}</p><p>De {dataBR(resumo.inicio)} até {dataBR(resumo.fim)}</p><p>Aluguel por mês: <b>{reais(resumo.valor_centavos)}</b>{resumo.valor_centavos !== l.valor_centavos && ` (hoje é ${reais(l.valor_centavos)})`}</p><p>Multa cheia por sair antes: <b>{reais(resumo.multa_centavos)}</b></p><p>Ao confirmar, a pessoa já pode assinar.</p>
+    <p>{l.unidade}, para {l.inquilino}</p><p>De {dataBR(resumo.inicio)} até {dataBR(resumo.fim)}</p><p>Aluguel por mês: <b>{reais(resumo.valor_centavos)}</b>{resumo.valor_centavos !== l.valor_centavos && ` (hoje é ${reais(l.valor_centavos)})`}</p><p>Multa cheia por sair antes: <b>{reais(resumo.multa_centavos)}</b></p><SemEndereco l={l} /><p>Ao confirmar, a pessoa já pode assinar.</p>
     <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await api(`/locacoes/${l.id}/renovar`, { corpo: resumo }); esquecer(chave); await feito(); fechar(); })}>Confirmar</Botao>
     <Botao tipo="claro" disabled={a.ocupado} onClick={() => { a.setErro(''); fechar(); }}>Voltar e corrigir</Botao><Erro>{a.erro}</Erro></div>;
   const form = <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { const corpo = { meses: Number(f.meses), valor_centavos: centavos(f.valor), multa_centavos: centavos(f.multa) }; setResumo({ ...corpo, ...await api(`/locacoes/${l.id}/renovar`, { corpo: { ...corpo, so_conferir: true } }) }); conferir(); }); }}>

@@ -161,3 +161,5 @@ alter table usuarios drop constraint if exists usuarios_papel_check;
 alter table usuarios add constraint usuarios_papel_check check (papel in ('gestor','inquilino','admin'));
 -- Guia de primeiro acesso: vazio = nunca abriu; número = passo em que parou; fim = terminou.
 alter table usuarios add column if not exists guia text;
+-- Endereço completo: sai no contrato. O anúncio não mostra.
+alter table unidades add column if not exists endereco text not null default '';

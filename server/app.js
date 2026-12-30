@@ -175,7 +175,7 @@ export function criarApp(db) {
   app.get('/api/unidades', async (req, res) => {
     const todas = ['gestor', 'admin'].includes(req.eu?.papel);
     const lista = await q(`${SQL_UNIDADE} ${todas ? '' : 'where not u.oculta'} order by u.tipo desc, u.nome`);
-    res.json(lista);
+    res.json(todas ? lista : lista.map(({ endereco, ...u }) => u)); // o anúncio não diz onde fica
   });
   const dadosUnidade = (b) => {
     const nome = texto(b.nome, 60);
@@ -187,13 +187,14 @@ export function criarApp(db) {
     const luz = String(b.cota_kwh ?? '').trim();
     exige(/^\d{0,5}$/.test(luz), 'Confira a luz incluída. Escreva só o número inteiro de kWh, sem letras nem vírgula. Exemplo: 100.');
     const cota = luz === '' ? null : Number(luz);
-    return [b.tipo, nome, texto(b.descricao), valor, caucao, Boolean(b.oculta), cota];
+    const endereco = texto(b.endereco, 200).replace(/\s+/g, ' ').replace(/[.,;\s]+$/, ''); // no contrato, a frase continua depois dele
+    return [b.tipo, nome, texto(b.descricao), valor, caucao, Boolean(b.oculta), cota, endereco];
   };
   const nomeLivre = (lista, nome, id) => exige(!lista.some((u) => u.id !== id && u.nome.toLowerCase() === nome.toLowerCase()), `Já existe uma unidade chamada "${nome}". Escolha outro nome.`, 409);
   app.post('/api/unidades', cuida, async (req, res) => {
     const dados = dadosUnidade(req.body);
     nomeLivre(await q('select id, nome from unidades'), dados[1]);
-    res.json((await q('insert into unidades (tipo,nome,descricao,valor_centavos,caucao_centavos,oculta,cota_kwh) values ($1,$2,$3,$4,$5,$6,$7) returning *', dados))[0]);
+    res.json((await q('insert into unidades (tipo,nome,descricao,valor_centavos,caucao_centavos,oculta,cota_kwh,endereco) values ($1,$2,$3,$4,$5,$6,$7,$8) returning *', dados))[0]);
   });
   app.put('/api/unidades/:id', cuida, async (req, res) => {
     const dados = dadosUnidade(req.body);
@@ -202,7 +203,7 @@ export function criarApp(db) {
     exige(atual, 'Unidade não encontrada.', 404);
     nomeLivre(lista, dados[1], atual.id);
     exige(atual.livre || atual.tipo === dados[0], 'Não dá para trocar entre kitnet e box agora: esta unidade tem um aluguel ou pedido em andamento. Troque depois que ele terminar.', 409);
-    res.json((await q('update unidades set tipo=$1,nome=$2,descricao=$3,valor_centavos=$4,caucao_centavos=$5,oculta=$6,cota_kwh=$7 where id=$8 returning *', [...dados, atual.id]))[0]);
+    res.json((await q('update unidades set tipo=$1,nome=$2,descricao=$3,valor_centavos=$4,caucao_centavos=$5,oculta=$6,cota_kwh=$7,endereco=$8 where id=$9 returning *', [...dados, atual.id]))[0]);
   });
   app.put('/api/unidades/:id/foto', cuida, corpoArquivo[1], async (req, res) => {
     temArquivo(req);
@@ -214,7 +215,7 @@ export function criarApp(db) {
 
   // ---------- locações ----------
   // Luz: antes do contrato mostra a cota da unidade; depois dele vale só a que foi combinada (vazia = não cobra).
-  const SQL_LOCACAO = `select l.*, u.nome as unidade, u.tipo, u.descricao as unidade_descricao, u.valor_centavos as unidade_valor, u.caucao_centavos as unidade_caucao, u.cota_kwh as unidade_cota,
+  const SQL_LOCACAO = `select l.*, u.nome as unidade, u.tipo, u.descricao as unidade_descricao, u.endereco as unidade_endereco, u.valor_centavos as unidade_valor, u.caucao_centavos as unidade_caucao, u.cota_kwh as unidade_cota,
     case when l.situacao in ('documentos','analise') then u.cota_kwh else l.cota_kwh end as cota,
     p.nome as inquilino, p.celular, p.cpf from locacoes l join unidades u on u.id = l.unidade_id join usuarios p on p.id = l.inquilino_id`;
   async function locacao(req, situacoes) {
@@ -242,7 +243,7 @@ export function criarApp(db) {
     return {
       valor_atual: l.inicio && calc.valorNoMes(l, calc.hoje()), renovacao: termos.find((r) => ['assinar', 'conferir'].includes(r.situacao)) ?? null, renovacoes: termos.filter((r) => r.situacao === 'ativa'),
       renovado_de: ativa && prazoNovo > calc.hoje() && l.meses_antes ? prazoNovo : null, renovar_de: ativa ? calc.somaMeses(l.inicio, calc.mesesAteRenovar(l)) : null, terminando: ativa && fim <= calc.somaDias(calc.hoje(), PERTO_DO_FIM),
-      ...l, assinado_papel: Boolean(assinado?.mime.startsWith('image/')), documentos, reclamacoes, leituras, documentos_pedidos: DOCUMENTOS[l.tipo],
+      ...l, unidade_endereco: undefined, assinado_papel: Boolean(assinado?.mime.startsWith('image/')), documentos, reclamacoes, leituras, documentos_pedidos: DOCUMENTOS[l.tipo],
       fim,
       cobrancas: cobrancas.map((c) => ({ ...verCobranca(c), luz: leituras.find((x) => x.cobranca_id === c.id) })),
       saida_hoje: l.situacao === 'ativa' ? calc.multaSaida(l, calc.hoje()).valor : null,
@@ -256,7 +257,10 @@ export function criarApp(db) {
     const lista = await q(`${SQL_LOCACAO} ${dele ? 'where l.inquilino_id = $1' : "where l.situacao <> 'documentos'"} order by l.id desc`, dele ? [req.eu.id] : []);
     res.json(dele ? await Promise.all(lista.map(detalhes)) : lista);
   });
-  app.get('/api/locacoes/:id', logado, async (req, res) => res.json(await detalhes(await locacao(req))));
+  app.get('/api/locacoes/:id', logado, async (req, res) => {
+    const l = await locacao(req);
+    res.json({ ...await detalhes(l), ...(req.eu.papel === 'gestor' && { unidade_endereco: l.unidade_endereco }) }); // a pessoa lê o endereço no contrato
+  });
 
   app.post('/api/locacoes', logado, async (req, res) => {
     exige(req.eu.papel === 'inquilino', 'Entre com a conta de inquilino para alugar.');
@@ -325,7 +329,7 @@ export function criarApp(db) {
     exige(ajustes.nome && ajustes.documento, 'Antes, preencha seu nome e CPF em Mais > Meus dados. Eles entram no contrato.');
     exige(termos.cota_kwh === null || Number(ajustes.luz_preco) > 0, 'Antes, preencha o preço do kWh em Mais > Meus dados. Ele entra no contrato.');
     if (b.so_conferir) return res.json({ ok: true }); // a tela mostra o resumo antes de criar
-    const contrato = preencher(ajustes[`modelo_${l.tipo}`], { ajustes, usuario: { nome: l.inquilino, cpf: l.cpf, celular: l.celular }, unidade: { nome: l.unidade, descricao: l.unidade_descricao }, locacao: termos });
+    const contrato = preencher(ajustes[`modelo_${l.tipo}`], { ajustes, usuario: { nome: l.inquilino, cpf: l.cpf, celular: l.celular }, unidade: { nome: l.unidade, descricao: l.unidade_descricao, endereco: l.unidade_endereco }, locacao: termos });
     const doc = await contratoPDF(contrato);
     await tx(async (fn) => {
       const antes = await contratosDe(fn, l.id);
@@ -421,7 +425,7 @@ export function criarApp(db) {
     const desde = calc.mesesAteRenovar(l), inicio = calc.somaMeses(l.inicio, desde);
     if (b.so_conferir) return res.json({ inicio, fim: calc.somaMeses(l.inicio, desde + b.meses) });
     const contrato = preencher(ajustes.modelo_renovacao, {
-      ajustes, usuario: { nome: l.inquilino, cpf: l.cpf, celular: l.celular }, unidade: { nome: l.unidade, descricao: l.unidade_descricao }, locacao: { ...l, inicio, meses: b.meses, valor_centavos: valor, multa_centavos: multa },
+      ajustes, usuario: { nome: l.inquilino, cpf: l.cpf, celular: l.celular }, unidade: { nome: l.unidade, descricao: l.unidade_descricao, endereco: l.unidade_endereco }, locacao: { ...l, inicio, meses: b.meses, valor_centavos: valor, multa_centavos: multa },
       outros: { inicio_contrato: calc.dataBR(l.inicio), dia: Number(l.inicio.slice(8)), fim: calc.dataBR(calc.somaMeses(l.inicio, desde + b.meses)), primeiro_vencimento: calc.dataBR(calc.somaMeses(l.inicio, desde + 1)) },
     });
     const doc = await contratoPDF(contrato);

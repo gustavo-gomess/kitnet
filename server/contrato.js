@@ -109,7 +109,7 @@ const cpfBR = (c) => c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
 export function preencher(modelo, { ajustes, usuario, unidade, locacao, outros }) {
   const v = {
     dono: ajustes.nome, dono_documento: ajustes.documento, inquilino: usuario.nome, cpf: cpfBR(usuario.cpf), celular: usuario.celular,
-    unidade: unidade.nome, descricao: unidade.descricao, meses: locacao.meses, inicio: dataBR(locacao.inicio),
+    unidade: unidade.endereco ? `${unidade.nome}, em ${unidade.endereco}` : unidade.nome, descricao: unidade.descricao, meses: locacao.meses, inicio: dataBR(locacao.inicio),
     fim: dataBR(somaMeses(locacao.inicio, locacao.meses)), aluguel: reais(locacao.valor_centavos), dia: Number(locacao.inicio.slice(8)),
     luz: locacao.cota_kwh == null ? 'Este contrato não prevê cobrança extra de luz.'
       : `O uso de até ${locacao.cota_kwh} kWh por mês já está incluído. O que passar disso é uma despesa de consumo, separada do aluguel, medida pela leitura do medidor da unidade. Hoje o valor é de ${reaisKwh(ajustes.luz_preco)} por kWh a mais. Se a tarifa da distribuidora mudar, o dono avisa antes o novo valor.`,
