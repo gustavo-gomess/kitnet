@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { avisoCurto } from '../../server/calculos.js';
 import { api, cpfBR, maisNovaPrimeiro, dataBR, hoje, prepararArquivo, reais, zap } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
+import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, FotosVistoria, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
 
 const DOC = {
   frente: ['Foto da frente do RG ou CNH', 'Coloque o documento na mesa, em um lugar claro. É o lado da sua foto.'],
@@ -44,7 +44,7 @@ function Situacao({ l, recarregar }) {
   };
   if (l.situacao !== 'ativa') {
     const [t, p, ...botoes] = textos[l.situacao];
-    return <section className="cartao"><small>{l.unidade}</small><h2>{t}</h2><p>{p}</p>{l.conta_saida && <details><summary>Ver a conta da saída</summary><LinhasDaSaida {...l.conta_saida} /></details>}{botoes.map((b, i) => <div key={i}>{b}</div>)}{l.situacao === 'encerrada' && abertas.map((c) => <Conta key={c.id} c={c} l={l} />)}</section>;
+    return <section className="cartao"><small>{l.unidade}</small><h2>{t}</h2><p>{p}</p>{l.conta_saida && <details><summary>Ver a conta da saída</summary><LinhasDaSaida {...l.conta_saida} /></details>}{l.vistoria.length > 0 && <VerVistoria l={l} />}{botoes.map((b, i) => <div key={i}>{b}</div>)}{l.situacao === 'encerrada' && abertas.map((c) => <Conta key={c.id} c={c} l={l} />)}</section>;
   }
   const { esperando, agora, depois } = separar(l.cobrancas);
   const novo = !l.cobrancas.some((c) => c.situacao === 'paga');
@@ -297,7 +297,7 @@ export function MeuContrato({ id, dono }) {
     <div className="caixa"><p><b>{l.unidade}</b></p><p>Aluguel: {reais(l.valor_atual)} por mês</p>{l.renovado_de && <p>Contrato renovado. A partir de {dataBR(l.renovado_de)}: {reais(l.valor_centavos)} por mês</p>}{l.caucao_centavos > 0 && <p>Caução: {reais(l.caucao_centavos)}. Fica guardado para a sua saída.</p>}{l.cota !== null && <p>Luz incluída: {l.cota} kWh por mês</p>}<p>De {dataBR(l.inicio)} até {dataBR(l.fim)}</p></div>
     {l.contrato_texto && <a className="botao claro" href={`#/lercontrato/${id}`}>Ler o contrato</a>}
     {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}
-    <Renovacoes l={l} />
+    <Renovacoes l={l} />{l.vistoria.length > 0 && <VerVistoria l={l} />}
     {l.situacao === 'ativa' && l.saida_em && <><h2>Sua saída</h2>
       <p className="bom">Em {dataBR(l.aviso_saida_em)}, você avisou que vai sair em {dataBR(l.saida_em)}.</p>
       {avisoCurto(l, l.saida_em, l.aviso_saida_em) && <div className="caixa atencao"><p>São menos de 30 dias entre o aviso e a saída.</p><AvisarAntes /></div>}
@@ -311,6 +311,16 @@ export function MeuContrato({ id, dono }) {
         : <p>{l.saida_hoje > 0 && l.caucao_centavos > 0 && 'A multa pode ser descontada do seu caução. '}{l.tipo === 'box' ? 'Combine o dia com o dono antes de sair.' : 'Avise o dono antes de sair.'}</p>}
       <a className="botao" href={`#/sair/${id}`}>Avisar o dia da saída</a>
       <Falar dono={dono} msg={`Oi! Quero conversar sobre a minha saída (${l.unidade}).`} /></>}
+  </Tela>;
+}
+
+const VerVistoria = ({ l }) => <a className="botao claro" href={`#/vistoria/${l.id}`}>Ver as fotos da entrada e da saída</a>;
+export function Vistoria({ id }) {
+  const [l, r, erro] = useLocacao(id);
+  if (!l) return <Tela titulo="Fotos da entrada e da saída" voltar="#/"><Carregando erro={erro} tentar={r} /></Tela>;
+  return <Tela titulo="Fotos da entrada e da saída" voltar="#/"><p>O dono tirou estas fotos para mostrar como estava ({l.unidade}). Se alguma não estiver certa, fale com ele.</p>
+    {!l.vistoria.length && <p>Nenhuma foto ainda.</p>}
+    {[['entrada', 'Quando você entrou'], ['saida', 'Quando você saiu']].map(([m, t]) => l.vistoria.some((f) => f.momento === m) && <div key={m}><h2>{t}</h2><FotosVistoria l={l} momento={m} /></div>)}
   </Tela>;
 }
 

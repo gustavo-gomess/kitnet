@@ -13,6 +13,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Paga com Pix copia e cola ou QR Code, vê o que já pagou e baixa o recibo em PDF
 - Se quiser, manda o comprovante depois de avisar que pagou, ou quando o dono não achou o dinheiro
 - Vê por que a luz veio a mais: quanto usou, quanto está incluído e a conta
+- Vê as fotos que o dono tirou da unidade na entrada e na saída
 - Avisa um problema com foto e acompanha todas as respostas, com o dia de cada uma
 - Escolhe o dia em que vai sair, vê a multa daquele dia e avisa o dono. Pode mudar o dia ou desistir
 - Troca a própria senha, no fim da tela de início
@@ -27,6 +28,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Confere o valor recebido com o cobrado no dia do pagamento. Se veio a menos, o app pode cobrar só a diferença
 - Anota o medidor de luz uma vez por mês, e o app cobra só o que passou da cota
 - Faz a conta da saída: multa proporcional, dias usados, consertos e saldo do caução. Se a pessoa avisou o dia, a conta já abre com ele. Dá para simular uma data futura, e o valor a devolver fica guardado depois de encerrar
+- Guarda fotos de como a unidade estava na entrada e na saída, com observação. A pessoa vê, mas não muda
 - Renova o contrato pelo app: 60 dias antes do fim, a pessoa diz se quer continuar. O gestor escolhe prazo e valor, ela assina como no primeiro contrato, e o valor novo vale a partir do novo prazo
 - Marca que já devolveu o caução de quem saiu
 - Baixa o relatório do mês para a contadora em PDF ou planilha
@@ -92,7 +94,7 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - O aviso de saída não termina o aluguel: as contas continuam até o gestor encerrar. Mudar o dia conta como um aviso novo, com a data em que foi mudado.
 - Caução não entra como receita. O que for descontado dele na saída entra.
 - Se o pedido não é aprovado, os documentos são apagados. Trocar ou apagar uma foto da unidade apaga o arquivo.
-- Quem já saiu: os documentos só são apagados quando o gestor manda, no aluguel encerrado. O contrato e os pagamentos ficam.
+- Quem já saiu: os documentos só são apagados quando o gestor manda, no aluguel encerrado. O contrato, os pagamentos e as fotos da entrada e da saída ficam.
 - Pedido que a pessoa não terminou de enviar não segura a unidade. O gestor vê em Aluguéis, em "Pedidos pela metade", e pode encerrar.
 
 ## Próxima etapa

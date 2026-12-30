@@ -85,10 +85,10 @@ export function Conta({ unidade, aoEntrar }) {
 // Conta o que o app faz de verdade com os dados. Se isso mudar no servidor, mude aqui.
 export function SeusDados({ dono }) {
   return <Tela titulo="O que fazemos com seus dados" voltar="#/">
-    <h2>O que você envia</h2><p>Nome, celular, CPF e fotos dos documentos. Depois, o contrato assinado, os pagamentos, os comprovantes que você quiser mandar, os problemas que você avisar e o dia em que você avisar que vai sair.</p>
+    <h2>O que você envia</h2><p>Nome, celular, CPF e fotos dos documentos. Depois, o contrato assinado, os pagamentos, os comprovantes que você quiser mandar, os problemas que você avisar e o dia em que você avisar que vai sair. O dono também pode guardar fotos de como a kitnet ou o box estava na sua entrada e na sua saída. Você vê essas fotos no app.</p>
     <h2>Para que serve</h2><p>Para o dono analisar seu pedido, fazer o contrato, cobrar o aluguel e falar com você.</p>
     <h2>Quem vê</h2><p>O dono vê tudo. Quem cuida do app vê seu cadastro e suas contas, mas não abre seus documentos pelo app. Outros inquilinos não veem nada seu. O contador do dono pode receber seu nome, CPF e os valores que você pagou.</p>
-    <h2>Por quanto tempo</h2><p>Se você desistir ou o pedido não for aprovado, as fotos dos documentos são apagadas na hora. Se você alugar, elas ficam guardadas junto com o contrato. Depois que você sair, o dono pode apagar as fotos dos documentos. O contrato e os pagamentos continuam guardados.</p>
+    <h2>Por quanto tempo</h2><p>Se você desistir ou o pedido não for aprovado, as fotos dos documentos são apagadas na hora. Se você alugar, elas ficam guardadas junto com o contrato. Depois que você sair, o dono pode apagar as fotos dos documentos. O contrato, os pagamentos e as fotos da entrada e da saída continuam guardados.</p>
     <h2>Quer corrigir, ver ou apagar?</h2><p>Fale com {dono?.nome || 'o dono'}.</p>
     {dono?.whatsapp && <a className="botao zap" target="_blank" rel="noreferrer" href={zap(dono.whatsapp, 'Oi! Quero falar sobre os meus dados no app do aluguel.')}>Chamar no WhatsApp</a>}
   </Tela>;

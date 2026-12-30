@@ -109,6 +109,7 @@ const FUNCIONA = [
   ['Luz', 'Você anota o medidor, e o app cobra só o que passar da cota.'],
   ['Problemas', 'A pessoa avisa com foto, e você responde.'],
   ['Renovação e saída', 'Contrato novo, aviso do dia da saída, multa proporcional e a conta do caução.'],
+  ['Fotos da entrada e da saída', 'Mostram como a kitnet ou o box estava, para combinar os consertos.'],
   ['Gestão', 'Gráficos, quem está atrasado, contratos no fim e o relatório da contadora.'],
 ];
 // Sem preço aqui: o valor de cada item é combinado fora do app.

@@ -163,6 +163,11 @@ export const Renovacoes = ({ l }) => l.renovacoes.map((r) => r.assinado_id && <a
 // Tudo o que o dono respondeu sobre um problema, da primeira para a última. As mais antigas não têm dia guardado.
 export const Respostas = ({ r, nome = 'Resposta' }) => r.respostas.map((x) => <p key={x.id} className="caixa"><b>{nome}{x.criado_em && ` em ${new Date(x.criado_em).toLocaleDateString('pt-BR')}`}:</b> {x.texto}</p>);
 
+// Fotos de como a unidade estava. "acoes" é o que o gestor pode fazer em cada foto; o inquilino só olha.
+export const FotosVistoria = ({ l, momento, acoes }) => l.vistoria.filter((f) => f.momento === momento).map((f, i) => <div key={f.id} className="cartao">
+  <img className="inteira" src={`/api/arquivos/${f.arquivo_id}`} alt={f.observacao || `Foto ${i + 1} da ${momento === 'entrada' ? 'entrada' : 'saída'}`} />
+  <p className="miudo">Colocada em {new Date(f.criado_em).toLocaleDateString('pt-BR')}</p>{acoes ? acoes(f) : f.observacao && <p>{f.observacao}</p>}</div>);
+
 export const Recibo = ({ c }) => <a className="botao link" href={`/api/cobrancas/${c.id}/recibo`} download aria-label={`Recibo: ${c.descricao}`}>Recibo</a>;
 
 export const Foto = ({ id, tipo, alt = '' }) => id ? <img className="foto" src={`/api/arquivos/${id}`} alt={alt} />

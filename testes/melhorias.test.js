@@ -311,3 +311,30 @@ test('avisar a saída: o inquilino escolhe o dia, pode desistir, e nada termina 
   assert.deepEqual(['2026-07-11', '2026-07-10'].map((a) => avisoCurto(l, '2026-08-09', a)), [true, false], '29 e 30 dias');
   assert.equal(avisoCurto({ ...l, tipo: 'box' }, '2026-08-09', '2026-08-01'), false);
 });
+
+test('vistoria: o gestor coloca e apaga, a pessoa só vê as dela', async () => {
+  const por = (momento, id = 1, arq = JPG) => gestor('PUT', `/locacoes/${id}/vistoria/${momento}`, arq);
+  await soGestor('PUT', '/locacoes/1/vistoria/entrada', JPG);
+  assert.deepEqual([(await por('meio')).status, (await por('entrada', 1, PDF)).status, (await por('entrada', 999)).status], [400, 400, 404]);
+  const a = (await por('entrada')).j.id, b = (await por('saida')).j.id;
+  await soGestor('PUT', `/vistoria/${a}`, { observacao: 'x' });
+  await soGestor('DELETE', `/vistoria/${a}`);
+  assert.equal((await gestor('PUT', `/vistoria/${a}`, { observacao: ' Risco na porta ' })).status, 200);
+  const fotos = (await locacao(1, maria)).vistoria;
+  assert.deepEqual(fotos.map((f) => [f.id, f.momento, f.observacao]), [[a, 'entrada', 'Risco na porta'], [b, 'saida', '']]);
+  const arquivo = (p) => p('GET', `/arquivos/${fotos[0].arquivo_id}`);
+  assert.deepEqual([(await arquivo(maria)).status, (await arquivo(gestor)).status, (await arquivo(beto)).status, (await arquivo(ninguem)).status], [200, 200, 404, 404]);
+  assert.equal((await gestor('DELETE', `/vistoria/${b}`)).status, 200);
+  assert.equal((await gestor('DELETE', `/vistoria/${b}`)).status, 404);
+  assert.deepEqual([await existe(fotos[1].arquivo_id), (await locacao(1)).vistoria.length], [0, 1]);
+  assert.equal((await por('saida', 2)).status, 200, 'aluguel encerrado ainda recebe fotos');
+
+  // antes de assinar não dá; se o pedido é encerrado, as fotos vão embora
+  const { id } = (await beto('POST', '/locacoes', { unidade_id: 6 })).j;
+  assert.equal((await por('entrada', id)).status, 409);
+  await db.q("update locacoes set situacao = 'conferir' where id = $1", [id]);
+  assert.equal((await por('entrada', id)).status, 200);
+  const [f] = (await locacao(id, beto)).vistoria;
+  assert.equal((await gestor('POST', `/locacoes/${id}/cancelar`, {})).status, 200);
+  assert.deepEqual([await existe(f.arquivo_id), await quantos('fotos_vistoria where locacao_id = $1', [id])], [0, 0]);
+});

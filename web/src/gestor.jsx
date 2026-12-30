@@ -2,7 +2,7 @@ import { avisoCurto, dias, mesesDeAluguel, somaDias, somaMeses } from '../../ser
 import { useEffect, useState } from 'react';
 import { valorHoje } from '../../server/calculos.js';
 import { api, centavos, maisNovaPrimeiro, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, esquecer, trocarPor, useAcao, useDados, usePergunta, useRascunho, voltarPara } from './ui.jsx';
+import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, FotosVistoria, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, esquecer, trocarPor, useAcao, useDados, usePergunta, useRascunho, voltarPara } from './ui.jsx';
 import { CampoSenha } from './publico.jsx';
 
 const Valor = (p) => <Campo inputMode="decimal" {...p} />;
@@ -184,6 +184,7 @@ export function Locacao({ id }) {
       <Devolver post={post} /></>}
     {['analise', 'assinar', 'conferir'].includes(l.situacao) && <Recusar post={post} />}
     {['ativa', 'encerrada'].includes(l.situacao) && <Ativa l={l} feito={r} />}
+    {['conferir', 'ativa', 'encerrada'].includes(l.situacao) && <a className="botao claro" href={`#/vistoria/${id}`}>Fotos da entrada e da saída{l.vistoria.length > 0 && ` (${l.vistoria.length})`}</a>}
     {l.documentos.length > 0 && !['documentos', 'analise'].includes(l.situacao) && <details><summary>Documentos da pessoa</summary><Docs l={l} /></details>}
     {l.documentos.length > 0 && l.situacao === 'encerrada' && <Confirmar botao="Apagar os documentos da pessoa" pergunta={`Apagar os documentos de ${l.inquilino}?`} sim="Sim, apagar" acao={async () => { await api(`/locacoes/${id}/documentos`, { metodo: 'DELETE' }); await r(); }}><p>Não tem volta. As fotos do RG ou CNH{l.tipo === 'kitnet' && ' e o comprovante de renda'} são apagadas. O contrato e os pagamentos continuam guardados.</p></Confirmar>}
     {!['recusada'].includes(l.situacao) && <Senha l={l} />}
@@ -211,6 +212,28 @@ function Senha({ l }) {
   const [s, setS] = useState('');
   if (s) return <div className="caixa"><p>Senha nova de {l.inquilino.split(' ')[0]}:</p><p className="preco">{s}</p><a className="botao zap" target="_blank" rel="noreferrer" href={zap(l.celular, `Sua senha nova do app do aluguel é ${s}`)}>Mandar no WhatsApp</a></div>;
   return <Confirmar tipo="link" botao="A pessoa esqueceu a senha" pergunta="Criar uma senha nova?" sim="Sim, criar" acao={async () => setS((await api(`/locacoes/${l.id}/senha`, { corpo: {} })).senha)} />;
+}
+
+// Como a unidade estava quando a pessoa entrou e quando saiu. Ajuda a combinar os consertos.
+export function Vistoria({ id }) {
+  const [l, r, erro] = useDados(`/locacoes/${id}`);
+  if (!l) return <Tela titulo="Fotos da entrada e da saída" voltar={`#/locacao/${id}`}><Carregando erro={erro} tentar={r} /></Tela>;
+  const pode = ['conferir', 'ativa', 'encerrada'].includes(l.situacao);
+  return <Tela titulo="Fotos da entrada e da saída" voltar={`#/locacao/${id}`}>
+    <p>{l.unidade}, {l.inquilino}. Fotografe paredes, piso, portas, pia e banheiro. A pessoa também vê estas fotos, mas não pode mudar.</p>
+    {!pode && <p className="caixa">As fotos podem ser colocadas depois que a pessoa assinar o contrato.</p>}
+    {[['entrada', 'Na entrada'], ['saida', 'Na saída']].map(([m, t]) => <div key={m}><h2>{t}</h2>
+      {!l.vistoria.some((f) => f.momento === m) && <p>Nenhuma foto ainda.</p>}
+      <FotosVistoria l={l} momento={m} acoes={(f) => <AcoesDaFoto f={f} feito={r} />} />
+      {pode && <Enviar tipo="claro" aceita="image/*" caminho={`/locacoes/${id}/vistoria/${m}`} aoEnviar={r}>Colocar foto da {m === 'entrada' ? 'entrada' : 'saída'}</Enviar>}</div>)}
+  </Tela>;
+}
+function AcoesDaFoto({ f, feito }) {
+  const [obs, setObs] = useRascunho(`vistoria-${f.id}`, f.observacao);
+  const a = useAcao();
+  return <><Campo rotulo="Observação (se quiser)" placeholder="Exemplo: risco na porta do banheiro" maxLength={300} value={obs} onChange={(e) => setObs(e.target.value)} />
+    {obs.trim() !== f.observacao && <Botao tipo="claro" ocupado={a.ocupado} onClick={() => a.fazer(async () => { await api(`/vistoria/${f.id}`, { metodo: 'PUT', corpo: { observacao: obs } }); await feito(); })}>Salvar a observação</Botao>}<Erro>{a.erro}</Erro>
+    <Confirmar tipo="link" botao="Apagar esta foto" pergunta="Apagar esta foto?" sim="Sim, apagar" acao={async () => { await api(`/vistoria/${f.id}`, { metodo: 'DELETE' }); await feito(); }}><p>Não tem volta. A observação dela também some.</p></Confirmar></>;
 }
 
 const aoCentro = (caixa) => caixa?.scrollIntoView({ block: 'center' });
@@ -326,6 +349,7 @@ function Saida({ l, feito }) {
     {l.cota !== null && <p className="caixa">Antes de encerrar, anote a luz até hoje em <a href="#/luz">Luz dos inquilinos</a>. Ela entra nesta conta.</p>}
     <Campo rotulo="Dia da saída" type="date" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} />
     <Valor rotulo="Rendimento da poupança do caução (R$)" placeholder="0,00" value={f.rendimento} onChange={(e) => setF({ ...f, rendimento: e.target.value })} />
+    <a className="botao link" href={`#/vistoria/${l.id}`}>{l.vistoria.some((v) => v.momento === 'entrada') ? 'Ver as fotos da entrada' : 'Sem fotos da entrada. Colocar as da saída'}</a>
     <Valor rotulo="Consertos no imóvel (R$)" placeholder="0,00" value={f.danos} onChange={(e) => setF({ ...f, danos: e.target.value })} />
     <label className="marca"><input type="checkbox" checked={f.semMulta} onChange={(e) => setF({ ...f, semMulta: e.target.checked })} /> Não cobrar multa</label>
     <Erro>{a.erro}</Erro>

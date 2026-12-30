@@ -276,13 +276,14 @@ export function criarApp(db) {
     ];
     const termos = (await q('select r.*, a.mime from renovacoes r left join arquivos a on a.id = r.assinado_id where r.locacao_id = $1 order by r.id desc', [l.id]))
       .map(({ mime, ...r }) => ({ ...r, unidade: l.unidade, fim: calc.somaMeses(l.inicio, r.desde + r.meses), assinado_papel: Boolean(mime?.startsWith('image/')) }));
+    const vistoria = await q('select id, momento, observacao, arquivo_id, criado_em from fotos_vistoria where locacao_id = $1 order by id', [l.id]);
     const fim = l.inicio && calc.somaMeses(l.inicio, l.meses);
     const ativa = l.situacao === 'ativa';
     const prazoNovo = ativa && calc.somaMeses(l.inicio, l.meses_antes); // já renovado, se ainda não começou
     return {
       valor_atual: l.inicio && calc.valorNoMes(l, calc.hoje()), renovacao: termos.find((r) => ['assinar', 'conferir'].includes(r.situacao)) ?? null, renovacoes: termos.filter((r) => r.situacao === 'ativa'),
       renovado_de: ativa && prazoNovo > calc.hoje() && l.meses_antes ? prazoNovo : null, renovar_de: ativa ? calc.somaMeses(l.inicio, calc.mesesAteRenovar(l)) : null, terminando: ativa && fim <= calc.somaDias(calc.hoje(), PERTO_DO_FIM),
-      ...l, unidade_endereco: undefined, assinado_papel: Boolean(assinado?.mime.startsWith('image/')), documentos, reclamacoes, leituras, documentos_pedidos: DOCUMENTOS[l.tipo],
+      ...l, unidade_endereco: undefined, assinado_papel: Boolean(assinado?.mime.startsWith('image/')), documentos, reclamacoes, leituras, vistoria, documentos_pedidos: DOCUMENTOS[l.tipo],
       fim,
       cobrancas: cobrancas.map((c) => ({ ...verCobranca(c), luz: leituras.find((x) => x.cobranca_id === c.id) })),
       avisar_30: ativa && calc.avisarTrintaDias(l),
@@ -352,7 +353,7 @@ export function criarApp(db) {
       const antes = await contratosDe(fn, l.id);
       await fn("update locacoes set situacao='recusada', motivo=$2, contrato_id=null, contrato_texto=null, assinado_id=null, final_id=null where id=$1", [l.id, motivo]);
       // LGPD: sem locação, não há motivo para guardar os documentos.
-      await fn('delete from arquivos where id in (select arquivo_id from documentos where locacao_id=$1) or id in ($2,$3,$4)', [l.id, antes.contrato_id, antes.assinado_id, antes.final_id]);
+      await fn('delete from arquivos where id in (select arquivo_id from documentos where locacao_id=$1 union select arquivo_id from fotos_vistoria where locacao_id=$1) or id in ($2,$3,$4)', [l.id, antes.contrato_id, antes.assinado_id, antes.final_id]);
     });
     if (req.eu.papel === 'gestor') await contar(l, 'pedido_encerrado');
     res.json({ ok: true });
@@ -439,6 +440,34 @@ export function criarApp(db) {
     // Quem já morava lá antes do app: o que venceu até ontem já tinha sido pago.
     if (req.body.ja_pagos === true) await q("update cobrancas set situacao='paga', paga_em=vencimento, valor_pago_centavos=valor_centavos, forma='pago antes do app' where locacao_id=$1 and tipo in ('aluguel','caucao') and situacao='aberta' and vencimento < $2", [l.id, calc.hoje()]);
     await contar(l, 'contrato_confirmado', undefined, [calc.dataBR(calc.somaMeses(l.inicio, l.meses))]);
+    res.json({ ok: true });
+  });
+
+  // ---------- vistoria ----------
+  // O arquivo é da pessoa: ela vê as fotos do aluguel dela, mas só o gestor coloca e apaga.
+  const MAX_VISTORIA = 40; // por aluguel, em cada momento
+  app.put('/api/locacoes/:id/vistoria/:momento', gestor, corpoArquivo[1], async (req, res) => {
+    temArquivo(req);
+    const l = await locacao(req, ['conferir', 'ativa', 'encerrada']), { momento } = req.params;
+    exige(['entrada', 'saida'].includes(momento), 'Escolha entrada ou saída.');
+    exige(tipoReal(req.body)?.startsWith('image/'), 'Envie uma foto.');
+    res.json(await tx(async (fn) => {
+      const [atual] = await fn('select situacao from locacoes where id=$1 for update', [l.id]);
+      exige(['conferir', 'ativa', 'encerrada'].includes(atual.situacao), 'Essa etapa já passou. Atualize a tela.', 409);
+      const [{ n }] = await fn('select count(*)::int as n from fotos_vistoria where locacao_id=$1 and momento=$2', [l.id, momento]);
+      exige(n < MAX_VISTORIA, `Já tem ${MAX_VISTORIA} fotos aqui, que é o máximo. Apague uma para colocar outra.`, 409);
+      const arquivo = await guardar(l.inquilino_id, req.body, `vistoria-${momento}`, { fn });
+      return (await fn('insert into fotos_vistoria (locacao_id, momento, arquivo_id) values ($1,$2,$3) returning id', [l.id, momento, arquivo]))[0];
+    }));
+  });
+  app.put('/api/vistoria/:id', gestor, async (req, res) => {
+    const r = await q('update fotos_vistoria set observacao=$2 where id=$1 returning id', [Number(req.params.id) || 0, texto(req.body.observacao, 300)]);
+    exige(r.length, 'Essa foto já foi apagada. Abra a tela de novo.', 404);
+    res.json({ ok: true });
+  });
+  app.delete('/api/vistoria/:id', gestor, async (req, res) => {
+    const r = await q('delete from arquivos where id = (select arquivo_id from fotos_vistoria where id=$1) returning id', [Number(req.params.id) || 0]);
+    exige(r.length, 'Essa foto já foi apagada. Abra a tela de novo.', 404);
     res.json({ ok: true });
   });
 

@@ -184,3 +184,12 @@ create table if not exists fotos_unidade (
 -- A pessoa avisou o dia em que vai sair. O aluguel só termina quando o gestor encerra.
 alter table locacoes add column if not exists aviso_saida_em date;
 alter table locacoes add column if not exists saida_em date;
+-- Fotos de como a unidade estava na entrada e na saída. Só o gestor e a própria pessoa veem.
+create table if not exists fotos_vistoria (
+  id serial primary key,
+  locacao_id int not null references locacoes(id) on delete cascade,
+  momento text not null check (momento in ('entrada','saida')),
+  observacao text not null default '',
+  arquivo_id text not null unique references arquivos(id) on delete cascade,
+  criado_em timestamptz not null default now()
+);
