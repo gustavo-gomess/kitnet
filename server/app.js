@@ -371,7 +371,9 @@ export function criarApp(db) {
     const b = req.body;
     exige(calc.dataValida(b.inicio), 'Confira a data de início.');
     exige(Number.isInteger(b.meses) && b.meses >= 1 && b.meses <= 60, 'Escreva o prazo em meses inteiros, de 1 a 60. Exemplo: 6.');
-    const termos = { ...l, inicio: b.inicio, meses: b.meses, valor_centavos: centavos(b.valor_centavos, 'aluguel', 1), caucao_centavos: centavos(b.caucao_centavos, 'caução'), multa_centavos: centavos(b.multa_centavos, 'multa'), cota_kwh: l.unidade_cota };
+    const diaVence = b.dia_vencimento ?? null;
+    exige(diaVence === null || (Number.isInteger(diaVence) && diaVence >= 1 && diaVence <= 28), 'Escolha um dia de vencimento de 1 a 28.');
+    const termos = { ...l, inicio: b.inicio, dia_vencimento: diaVence, meses: b.meses, valor_centavos: centavos(b.valor_centavos, 'aluguel', 1), caucao_centavos: centavos(b.caucao_centavos, 'caução'), multa_centavos: centavos(b.multa_centavos, 'multa'), cota_kwh: l.unidade_cota };
     exige(l.tipo !== 'kitnet' || termos.caucao_centavos <= termos.valor_centavos * 3, 'Na kitnet, o caução pode ser de no máximo 3 aluguéis.');
     const ajustes = await lerAjustes();
     exige(ajustes.nome && ajustes.documento, 'Antes, preencha seu nome e CPF em Mais > Meus dados. Eles entram no contrato.');
@@ -382,8 +384,8 @@ export function criarApp(db) {
     await tx(async (fn) => {
       const antes = await contratosDe(fn, l.id);
       const id = await guardar(l.inquilino_id, doc, `contrato-${l.unidade}.pdf`, { fn });
-      await fn("update locacoes set situacao='assinar', inicio=$2, meses=$3, valor_centavos=$4, caucao_centavos=$5, multa_centavos=$6, contrato_id=$7, contrato_texto=$8, cota_kwh=$9, assinado_id=null, final_id=null where id=$1",
-        [l.id, termos.inicio, termos.meses, termos.valor_centavos, termos.caucao_centavos, termos.multa_centavos, id, contrato, termos.cota_kwh]);
+      await fn("update locacoes set situacao='assinar', inicio=$2, meses=$3, valor_centavos=$4, caucao_centavos=$5, multa_centavos=$6, contrato_id=$7, contrato_texto=$8, cota_kwh=$9, dia_vencimento=$10, assinado_id=null, final_id=null where id=$1",
+        [l.id, termos.inicio, termos.meses, termos.valor_centavos, termos.caucao_centavos, termos.multa_centavos, id, contrato, termos.cota_kwh, termos.dia_vencimento]);
       // O contrato mudou: o antigo e as assinaturas dele não valem mais.
       await fn('delete from arquivos where id in ($1,$2,$3)', [antes.contrato_id, antes.assinado_id, antes.final_id]);
     });
@@ -516,7 +518,7 @@ export function criarApp(db) {
     if (b.so_conferir) return res.json({ inicio, fim: calc.somaMeses(l.inicio, desde + b.meses) });
     const contrato = preencher(ajustes.modelo_renovacao, {
       ajustes, usuario: { nome: l.inquilino, cpf: l.cpf, celular: l.celular }, unidade: { nome: l.unidade, descricao: l.unidade_descricao, endereco: l.unidade_endereco }, locacao: { ...l, inicio, meses: b.meses, valor_centavos: valor, multa_centavos: multa },
-      outros: { inicio_contrato: calc.dataBR(l.inicio), dia: Number(l.inicio.slice(8)), fim: calc.dataBR(calc.somaMeses(l.inicio, desde + b.meses)), primeiro_vencimento: calc.dataBR(calc.somaMeses(l.inicio, desde + 1)) },
+      outros: { inicio_contrato: calc.dataBR(l.inicio), dia: calc.diaDoVencimento(l), fim: calc.dataBR(calc.somaMeses(l.inicio, desde + b.meses)), primeiro_vencimento: calc.dataBR(calc.vencimentoDoMes(l.inicio, desde + 1, l.dia_vencimento)) },
     });
     const doc = await contratoPDF(contrato);
     const id = await tx(async (fn) => {
@@ -637,12 +639,12 @@ export function criarApp(db) {
   const gerarCobrancas = () => (rodando ??= gerar().finally(() => { rodando = null; }));
   async function gerar() {
     const ate = calc.somaDias(calc.hoje(), 35);
-    const existentes = new Set((await q("select locacao_id, vencimento from cobrancas where tipo='aluguel'")).map((c) => `${c.locacao_id}|${c.vencimento}`));
-    for (const l of await q("select id, inicio, valor_centavos, valor_antes, meses_antes from locacoes where situacao='ativa'")) {
-      for (const m of calc.mesesDeAluguel(l.inicio, ate)) {
-        if (existentes.has(`${l.id}|${m.vencimento}`)) continue;
-        await q(`insert into cobrancas (locacao_id,tipo,descricao,periodo_inicio,periodo_fim,vencimento,valor_centavos) values ($1,'aluguel',$2,$3,$4,$4,$5) on conflict do nothing`,
-          [l.id, calc.nomeAluguel(m), m.de, m.ate, calc.valorNoMes(l, m.de)]);
+    const existentes = new Set((await q("select locacao_id, periodo_inicio from cobrancas where tipo='aluguel'")).map((c) => `${c.locacao_id}|${c.periodo_inicio}`));
+    for (const l of await q("select id, inicio, dia_vencimento, valor_centavos, valor_antes, meses_antes from locacoes where situacao='ativa'")) {
+      for (const m of calc.mesesDeAluguel(l.inicio, ate, l.dia_vencimento)) {
+        if (existentes.has(`${l.id}|${m.de}`)) continue; // cada mês usado é cobrado uma vez só
+        await q(`insert into cobrancas (locacao_id,tipo,descricao,periodo_inicio,periodo_fim,vencimento,valor_centavos) values ($1,'aluguel',$2,$3,$4,$5,$6) on conflict do nothing`,
+          [l.id, calc.nomeAluguel(m), m.de, m.ate, m.vencimento, calc.valorNoMes(l, m.de)]);
       }
     }
     if (asaas.asaasLigado()) await enviarAoAsaas();
@@ -882,10 +884,11 @@ export function criarApp(db) {
       if (conta.valor > 0) {
         // vence junto com o próximo aluguel ainda sem conta de luz, com pelo menos 5 dias para pagar
         const usados = new Set((await fn("select vencimento from cobrancas where locacao_id=$1 and tipo='luz'", [l.id])).map((x) => x.vencimento));
+        const vence = (n) => calc.vencimentoDoMes(l.inicio, n, l.dia_vencimento);
         let i = 1;
-        while (calc.somaMeses(l.inicio, i) < calc.somaDias(calc.hoje(), 5) || usados.has(calc.somaMeses(l.inicio, i))) i++;
+        while (vence(i) < calc.somaDias(calc.hoje(), 5) || usados.has(vence(i))) i++;
         const [c] = await fn("insert into cobrancas (locacao_id,tipo,descricao,periodo_inicio,periodo_fim,vencimento,valor_centavos) values ($1,'luz',$2,$3,$4,$5,$6) returning id",
-          [l.id, `Luz a mais de ${calc.dataBR(ultima.data).slice(0, 5)} a ${calc.dataBR(data).slice(0, 5)}`, ultima.data, data, calc.somaMeses(l.inicio, i), conta.valor]);
+          [l.id, `Luz a mais de ${calc.dataBR(ultima.data).slice(0, 5)} a ${calc.dataBR(data).slice(0, 5)}`, ultima.data, data, vence(i), conta.valor]);
         cobrancaId = c.id;
       }
       const [n] = await fn('insert into leituras (locacao_id,data,medidor,usado,cota,preco,cobranca_id) values ($1,$2,$3,$4,$5,$6,$7) returning id', [l.id, data, medidor, conta.usado, conta.cota, preco, cobrancaId]);
@@ -1091,9 +1094,9 @@ export function criarApp(db) {
     for (let i = 1; i <= 6; i++) {
       const mes = calc.somaMeses(`${dia.slice(0, 7)}-01`, i).slice(0, 7);
       const p = { mes, contrato: 0, se_renovar: 0 };
-      for (const l of ativas) for (const m of calc.mesesDeAluguel(l.inicio, `${mes}-31`).filter((x) => x.vencimento.startsWith(mes))) {
+      for (const l of ativas) for (const m of calc.mesesDeAluguel(l.inicio, `${mes}-31`, l.dia_vencimento).filter((x) => x.vencimento.startsWith(mes))) {
         if (l.saida_em && m.de >= l.saida_em) continue; // avisou que sai antes de esse mês começar
-        if (m.vencimento <= calc.somaMeses(l.inicio, l.meses)) p.contrato += calc.valorNoMes(l, m.de);
+        if (m.ate <= calc.somaMeses(l.inicio, l.meses)) p.contrato += calc.valorNoMes(l, m.de);
         else if (l.quer_renovar !== 'nao') p.se_renovar += calc.valorNoMes(l, m.de);
       }
       proximos.push(p);

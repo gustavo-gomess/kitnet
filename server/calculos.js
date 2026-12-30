@@ -25,12 +25,21 @@ export function valorHoje(c, dia = hoje()) {
 }
 
 // Aluguel vence depois do mês usado (com caução, a lei não deixa cobrar adiantado).
-export function mesesDeAluguel(inicio, ate) {
+// "dia" é o dia combinado para pagar (1 a 28). Sem ele, vence no dia em que o mês usado termina.
+// O mês usado é sempre contado do início; só o vencimento muda, e nunca fica antes do fim dele.
+export function vencimentoDoMes(inicio, i, dia) {
+  if (!dia) return somaMeses(inicio, i);
+  // Conta pelo dia do início, e não pelo fim já ajustado (31 vira 28 em fevereiro), para não cair dois no mesmo mês.
+  const mes = somaMeses(`${inicio.slice(0, 7)}-01`, dia >= Number(inicio.slice(8)) ? i : i + 1);
+  return mes.slice(0, 8) + String(dia).padStart(2, '0');
+}
+export const diaDoVencimento = (l) => l.dia_vencimento ?? Number(l.inicio.slice(8));
+export function mesesDeAluguel(inicio, ate, dia) {
   const lista = [];
   for (let i = 1; ; i++) {
-    const vencimento = somaMeses(inicio, i);
+    const vencimento = vencimentoDoMes(inicio, i, dia);
     if (vencimento > ate) return lista;
-    lista.push({ de: somaMeses(inicio, i - 1), ate: vencimento, vencimento });
+    lista.push({ de: somaMeses(inicio, i - 1), ate: somaMeses(inicio, i), vencimento });
   }
 }
 
@@ -46,7 +55,7 @@ export function contaLuz({ anterior, atual, desde, ate, cota, preco }) {
 
 // Contrato renovado: os meses antes do novo prazo continuam com o valor antigo.
 export const valorNoMes = (l, de) => (l.valor_antes && de < somaMeses(l.inicio, l.meses_antes) ? l.valor_antes : l.valor_centavos);
-// A renovação começa quando o prazo acaba. Se ele já acabou, começa no próximo vencimento, para não mudar o que já passou.
+// A renovação começa quando o prazo acaba. Se ele já acabou, começa quando o mês em uso terminar, para não mudar o que já passou.
 export function mesesAteRenovar({ inicio, meses }, dia = hoje()) {
   while (somaMeses(inicio, meses) < dia) meses++;
   return meses;
@@ -70,8 +79,9 @@ export function multaSaida({ inicio, meses, multa_centavos, meses_antes = 0 }, s
 function alugueisQueFaltam(locacao, cobrancas, saida) {
   const { inicio } = locacao;
   if (!locacao.valor_centavos) return [];
-  const existentes = new Set(cobrancas.filter((c) => c.tipo === 'aluguel').map((c) => c.vencimento));
-  return mesesDeAluguel(inicio, somaDias(saida, 31)).filter((m) => m.de < saida && !existentes.has(m.vencimento))
+  const existentes = new Set(cobrancas.filter((c) => c.tipo === 'aluguel').map((c) => c.periodo_inicio));
+  // Um mês que começou antes da saída termina até 31 dias depois dela, e pode vencer até 31 dias depois disso.
+  return mesesDeAluguel(inicio, somaDias(saida, 62), locacao.dia_vencimento).filter((m) => m.de < saida && !existentes.has(m.de))
     .map((m) => ({ tipo: 'aluguel', situacao: 'aberta', descricao: nomeAluguel(m), periodo_inicio: m.de, periodo_fim: m.ate, vencimento: m.vencimento, valor_centavos: valorNoMes(locacao, m.de) }));
 }
 

@@ -22,7 +22,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Tela inicial com o que resolver hoje: pedidos, pagamentos e problemas
 - Se a pessoa avisou que pagou e o dinheiro não chegou, toca em "Não caiu na conta", e o app pede para ela conferir e mandar o comprovante
 - Desfaz um recebido marcado por engano e baixa o recibo de cada pagamento
-- Cadastra unidades, aprova pedidos e gera o contrato em PDF, com o endereço completo da unidade. O endereço não aparece no anúncio
+- Cadastra unidades, aprova pedidos, escolhe o dia do vencimento e gera o contrato em PDF, com o endereço completo da unidade. O endereço não aparece no anúncio
 - Coloca até 6 fotos em cada unidade. A primeira é a principal
 - Lembra o inquilino pelo WhatsApp 5 dias antes do vencimento, com a mensagem pronta
 - Confere o valor recebido com o cobrado no dia do pagamento. Se veio a menos, o app pode cobrar só a diferença
@@ -83,10 +83,10 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 
 ### Regras que o app segue
 
-- O aluguel vence no mesmo dia do início, depois de cada mês usado.
+- O aluguel vence depois de cada mês usado, no mesmo dia do início ou no dia de 1 a 28 que o gestor escolher no contrato. O dia escolhido só muda o vencimento: cada aluguel continua sendo do mês contado a partir do início. Exemplo: começou dia 10 e vence dia 5, então o mês de 10/01 a 10/02 vence em 05/03. Contratos já feitos não mudam.
 - Atraso no aluguel: 2% de multa e 1% de juros ao mês, por dia.
 - Sair antes: multa cheia × dias que faltam ÷ dias do contrato. Pode ser descontada do caução.
-- Renovação: o novo prazo começa quando o atual termina. Se ele já terminou, começa no próximo vencimento. A multa por sair antes passa a contar só o novo prazo e nunca passa da cheia.
+- Renovação: o novo prazo começa quando o atual termina. Se ele já terminou, começa quando o mês em uso terminar. A multa por sair antes passa a contar só o novo prazo e nunca passa da cheia.
 - Na kitnet, o caução é de no máximo 3 aluguéis.
 - Luz: cada unidade pode ter uma cota de kWh por mês incluída. Vale a cota que estava na unidade quando o contrato foi criado; mudar a unidade depois não altera contratos já feitos. O que passar é cobrado à parte, no vencimento do próximo aluguel que ainda não tem conta de luz e que esteja a 5 dias ou mais. Cota não usada não acumula.
 - Gráfico de pagamentos em dia: aluguel e luz, pelo mês em que a conta venceu. O gráfico de recebido usa o dia em que o dinheiro entrou, como o relatório da contadora.

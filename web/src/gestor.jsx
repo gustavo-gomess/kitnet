@@ -1,4 +1,4 @@
-import { avisoCurto, dias, mesesDeAluguel, somaDias, somaMeses } from '../../server/calculos.js';
+import { avisoCurto, diaDoVencimento, dias, mesesDeAluguel, somaDias, somaMeses, vencimentoDoMes } from '../../server/calculos.js';
 import { useEffect, useState } from 'react';
 import { valorHoje } from '../../server/calculos.js';
 import { api, centavos, maisNovaPrimeiro, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
@@ -153,9 +153,9 @@ export function Locacoes() {
 export const Convidar = () => <a className="botao zap" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`Oi! Veja as kitnets e os boxes para alugar e faça seu pedido por aqui: ${location.origin}`)}`}>Mandar pelo WhatsApp</a>;
 
 // Contrato com início antigo (quem já mora lá) nasce com aluguéis vencidos. Avisa antes de criar.
-const quantosVencidos = (inicio) => mesesDeAluguel(inicio, somaDias(hoje(), -1)).length;
-function Vencidos({ inicio }) {
-  const n = quantosVencidos(inicio);
+const quantosVencidos = (l) => mesesDeAluguel(l.inicio, somaDias(hoje(), -1), l.dia_vencimento).length;
+function Vencidos({ l }) {
+  const n = quantosVencidos(l), { inicio } = l;
   return n > 0 && <p className="caixa atencao">O início é {dataBR(inicio)}. {n === 1 ? '1 aluguel já venceu e vai aparecer como atrasado' : `${n} aluguéis já venceram e vão aparecer como atrasados`} quando o aluguel começar.</p>;
 }
 // Sem endereço o contrato também sai, então só avisa. O que foi preenchido na tela fica guardado.
@@ -180,7 +180,7 @@ export function Locacao({ id }) {
     {l.situacao === 'conferir' && <><h2>Confira o contrato</h2>{l.assinado_papel ? <><p>A pessoa assinou no papel. Confira a foto e comece o aluguel.</p><a className="botao claro" href={`#/arquivo/${l.assinado_id}/papel`}>Ver a foto do contrato</a></> : <>
       <a className="botao claro" href={`/api/arquivos/${l.assinado_id}?baixar=1`} download>1. Baixar contrato assinado</a><a className="botao claro" href="https://validar.iti.gov.br" target="_blank" rel="noreferrer">2. Conferir no site do Gov.br</a><a className="botao claro" href="https://assinador.iti.br" target="_blank" rel="noreferrer">3. Assinar também no Gov.br</a>
       <Enviar tipo="claro" caminho={`/locacoes/${id}/final`} aoEnviar={r}>{l.final_id ? '4. Contrato final enviado. Trocar' : '4. Enviar com as duas assinaturas'}</Enviar></>}
-      <Confirmar tipo="" botao={l.assinado_papel ? 'Começar o aluguel' : '5. Começar o aluguel'} pergunta={l.final_id || l.assinado_papel ? 'Contrato conferido? As cobranças vão começar.' : 'Você ainda não enviou o contrato com a sua assinatura. Começar mesmo assim?'} sim="Sim, começar" acao={() => post('ativar', { ja_pagos: jaPagos })}>{quantosVencidos(l.inicio) > 0 && <><label className="marca"><input type="checkbox" checked={jaPagos} onChange={(e) => setJaPagos(e.target.checked)} /> A pessoa já mora aqui e já pagou {l.caucao_centavos > 0 ? 'o caução e os aluguéis' : 'os aluguéis'} até hoje</label>{jaPagos ? <p>O app marca tudo como recebido no dia do vencimento.</p> : <Vencidos inicio={l.inicio} />}</>}</Confirmar>
+      <Confirmar tipo="" botao={l.assinado_papel ? 'Começar o aluguel' : '5. Começar o aluguel'} pergunta={l.final_id || l.assinado_papel ? 'Contrato conferido? As cobranças vão começar.' : 'Você ainda não enviou o contrato com a sua assinatura. Começar mesmo assim?'} sim="Sim, começar" acao={() => post('ativar', { ja_pagos: jaPagos })}>{quantosVencidos(l) > 0 && <><label className="marca"><input type="checkbox" checked={jaPagos} onChange={(e) => setJaPagos(e.target.checked)} /> A pessoa já mora aqui e já pagou {l.caucao_centavos > 0 ? 'o caução e os aluguéis' : 'os aluguéis'} que venceram até hoje</label>{jaPagos ? <p>O app marca tudo como recebido no dia do vencimento.</p> : <Vencidos l={l} />}</>}</Confirmar>
       <Devolver post={post} /></>}
     {['analise', 'assinar', 'conferir'].includes(l.situacao) && <Recusar post={post} />}
     {['ativa', 'encerrada'].includes(l.situacao) && <Ativa l={l} feito={r} />}
@@ -239,7 +239,7 @@ function AcoesDaFoto({ f, feito }) {
 const aoCentro = (caixa) => caixa?.scrollIntoView({ block: 'center' });
 function Aprovar({ l, feito }) {
   const chave = `contrato-${l.id}-${l.situacao}`;
-  const [f, setF] = useRascunho(chave, { inicio: l.inicio ?? hoje(), meses: String(l.meses ?? 6), valor: semCentavos(l.valor_centavos ?? l.unidade_valor), caucao: semCentavos(l.caucao_centavos ?? l.unidade_caucao), multa: semCentavos(l.multa_centavos ?? l.unidade_caucao) });
+  const [f, setF] = useRascunho(chave, { inicio: l.inicio ?? hoje(), dia: String(l.dia_vencimento ?? ''), meses: String(l.meses ?? 6), valor: semCentavos(l.valor_centavos ?? l.unidade_valor), caucao: semCentavos(l.caucao_centavos ?? l.unidade_caucao), multa: semCentavos(l.multa_centavos ?? l.unidade_caucao) });
   const [resumo, setResumo] = useState();
   const a = useAcao();
   const [conferindo, conferir, fechar] = usePergunta(() => a.setErro(''));
@@ -247,14 +247,15 @@ function Aprovar({ l, feito }) {
   const aprovar = (corpo) => api(`/locacoes/${l.id}/aprovar`, { corpo });
   if (conferindo) return <div className="pergunta" ref={aoCentro}><p><b>Confira antes de criar o contrato</b></p>
     <p>{l.unidade}, para {l.inquilino}</p><p>De {dataBR(resumo.inicio)} até {dataBR(somaMeses(resumo.inicio, resumo.meses))} ({resumo.meses} {resumo.meses === 1 ? 'mês' : 'meses'})</p>
-    <p>Aluguel por mês: <b>{reais(resumo.valor_centavos)}</b></p><p>Caução: <b>{reais(resumo.caucao_centavos)}</b></p><p>Multa cheia por sair antes: <b>{reais(resumo.multa_centavos)}</b></p>
+    <p>Aluguel por mês: <b>{reais(resumo.valor_centavos)}</b></p><p>Vence todo dia <b>{diaDoVencimento(resumo)}</b>. O primeiro, de {dataBR(resumo.inicio)} a {dataBR(somaMeses(resumo.inicio, 1))}, vence em <b>{dataBR(vencimentoDoMes(resumo.inicio, 1, resumo.dia_vencimento))}</b></p><p>Caução: <b>{reais(resumo.caucao_centavos)}</b></p><p>Multa cheia por sair antes: <b>{reais(resumo.multa_centavos)}</b></p>
     {l.unidade_cota !== null && <p>Luz incluída: <b>{l.unidade_cota} kWh por mês</b></p>}
-    <Vencidos inicio={resumo.inicio} /><SemEndereco l={l} /><p>Ao confirmar, a pessoa já pode assinar.</p>
+    <Vencidos l={resumo} /><SemEndereco l={l} /><p>Ao confirmar, a pessoa já pode assinar.</p>
     <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await aprovar(resumo); esquecer(chave); await feito(); fechar(); scrollTo(0, 0); })}>Confirmar</Botao>
     <Botao tipo="claro" disabled={a.ocupado} onClick={() => { a.setErro(''); fechar(); }}>Voltar e corrigir</Botao><Erro>{a.erro}</Erro></div>;
   return <>{l.situacao === 'analise' && <><h2>1. Veja os documentos</h2><Docs l={l} /><h2>2. Combine o contrato</h2></>}
-    <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { const corpo = { inicio: f.inicio, meses: Number(f.meses), valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao), multa_centavos: centavos(f.multa) }; await aprovar({ ...corpo, so_conferir: true }); setResumo(corpo); conferir(); }); }}>
-      <Campo rotulo="Começa em" ajuda="O aluguel vence todo mês neste mesmo dia." type="date" {...c('inicio')} />
+    <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { const corpo = { inicio: f.inicio, dia_vencimento: f.dia ? Number(f.dia) : null, meses: Number(f.meses), valor_centavos: centavos(f.valor), caucao_centavos: centavos(f.caucao), multa_centavos: centavos(f.multa) }; await aprovar({ ...corpo, so_conferir: true }); setResumo(corpo); conferir(); }); }}>
+      <Campo rotulo="Começa em" type="date" {...c('inicio')} />
+      <label className="campo"><span>Dia de pagar o aluguel</span><small>A pessoa sempre paga depois do mês usado.</small><select {...c('dia')}><option value="">O mesmo dia em que começa</option>{Array.from({ length: 28 }, (_, i) => <option key={i} value={i + 1}>Todo dia {i + 1}</option>)}</select></label>
       <Campo rotulo="Por quantos meses" inputMode="numeric" {...c('meses')} />
       <Valor rotulo="Aluguel por mês (R$)" {...c('valor')} /><Valor rotulo="Caução (R$)" {...c('caucao')} />
       <Valor rotulo="Multa cheia por sair antes (R$)" ajuda="O app cobra só a parte dos dias que faltarem. Exemplo: multa de 800,00 e metade do prazo pela frente, cobra 400,00." {...c('multa')} />
@@ -270,7 +271,7 @@ function Ativa({ l, feito }) {
   const abertas = l.cobrancas.filter((c) => c.situacao === 'aberta');
   const pagas = l.cobrancas.filter((c) => c.situacao === 'paga').sort(maisNovaPrimeiro);
   const arq = l.final_id ?? l.assinado_id;
-  return <><div className="caixa"><p>De {dataBR(l.inicio)} até {dataBR(l.encerrada_em ?? l.fim)}</p><p>Aluguel: {reais(l.valor_atual)}</p>{l.caucao_centavos > 0 && <p>Caução do contrato: {reais(l.caucao_centavos)}</p>}</div>
+  return <><div className="caixa"><p>De {dataBR(l.inicio)} até {dataBR(l.encerrada_em ?? l.fim)}</p><p>Aluguel: {reais(l.valor_atual)}, todo dia {diaDoVencimento(l)}</p>{l.caucao_centavos > 0 && <p>Caução do contrato: {reais(l.caucao_centavos)}</p>}</div>
     {l.conta_saida && <><h2>Conta da saída</h2><LinhasDaSaida {...l.conta_saida} /></>}
     {l.saldo_saida_centavos !== null && <p className="preco">{l.saldo_saida_centavos >= 0 ? 'Para devolver: ' : 'Faltou receber: '}{reais(Math.abs(l.saldo_saida_centavos))}</p>}
     {l.saldo_saida_centavos > 0 && <Devolvi l={l} feito={feito} />}

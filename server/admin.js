@@ -26,6 +26,7 @@ export const TABELAS = {
     campos: [
       ['situacao', 'Situação', 'opcao', { obrig, opcoes: { documentos: 'Enviando documentos', analise: 'Pedido em análise', assinar: 'Esperando assinar', conferir: 'Contrato para conferir', ativa: 'Alugado', recusada: 'Não aprovado', encerrada: 'Encerrado' } }],
       ['inicio', 'Início', 'data'],
+      ['dia_vencimento', 'Dia do vencimento', 'inteiro', { ver, ajuda: 'Vazio: no mesmo dia do início.' }],
       ['meses', 'Prazo total em meses', 'inteiro'],
       ['valor_centavos', 'Aluguel por mês (R$)', 'dinheiro'],
       ['caucao_centavos', 'Caução (R$)', 'dinheiro'],

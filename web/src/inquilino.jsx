@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { avisoCurto } from '../../server/calculos.js';
+import { avisoCurto, diaDoVencimento, vencimentoDoMes } from '../../server/calculos.js';
 import { api, cpfBR, maisNovaPrimeiro, dataBR, hoje, prepararArquivo, reais, zap } from './api.js';
 import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, FotosVistoria, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
 
@@ -194,7 +194,7 @@ export function Contrato({ id, passo: noEndereco, dono, renovar }) {
     {l.motivo && <p className="caixa atencao">O dono pediu para assinar de novo: {l.motivo}</p>}
     <p className="passo">Passo {passo} de 3</p>
     {passo === 1 && <><h2>Leia e guarde o contrato</h2>
-      <div className="caixa"><p><b>{l.unidade}</b></p><p>Aluguel: {reais(l.valor_centavos)} por mês</p>{l.caucao_centavos > 0 && <p>Caução: {reais(l.caucao_centavos)}, para pagar depois que o dono conferir o contrato</p>}<p>De {dataBR(l.inicio)} até {dataBR(l.fim)}</p></div>
+      <div className="caixa"><p><b>{l.unidade}</b></p><p>Aluguel: {reais(l.valor_centavos)} por mês</p>{!renovar && <p>Para pagar todo dia {diaDoVencimento(l)}. O primeiro vence em {dataBR(vencimentoDoMes(l.inicio, 1, l.dia_vencimento))}</p>}{l.caucao_centavos > 0 && <p>Caução: {reais(l.caucao_centavos)}, para pagar depois que o dono conferir o contrato</p>}<p>De {dataBR(l.inicio)} até {dataBR(l.fim)}</p></div>
       {baixou ? <><p className="bom">Contrato guardado no seu celular. O nome dele é "{arquivo}".</p><Botao onClick={() => vai(2)}>Continuar</Botao></>
         : <a className="botao claro" href={`#/${renovar ? 'lerrenovacao' : 'lercontrato'}/${id}`}>Ler o contrato aqui</a>}
       <a className={`botao ${baixou ? 'link' : ''}`} href={`/api/arquivos/${l.contrato_id}?baixar=1`} download onClick={() => setBaixou(true)}>{baixou ? 'Guardar de novo' : 'Guardar no celular'}</a>
@@ -294,7 +294,7 @@ export function MeuContrato({ id, dono }) {
   if (!l.inicio) return <SemContrato />;
   const arq = l.final_id ?? l.assinado_id ?? l.contrato_id;
   return <Tela titulo="Meu contrato" voltar="#/">
-    <div className="caixa"><p><b>{l.unidade}</b></p><p>Aluguel: {reais(l.valor_atual)} por mês</p>{l.renovado_de && <p>Contrato renovado. A partir de {dataBR(l.renovado_de)}: {reais(l.valor_centavos)} por mês</p>}{l.caucao_centavos > 0 && <p>Caução: {reais(l.caucao_centavos)}. Fica guardado para a sua saída.</p>}{l.cota !== null && <p>Luz incluída: {l.cota} kWh por mês</p>}<p>De {dataBR(l.inicio)} até {dataBR(l.fim)}</p></div>
+    <div className="caixa"><p><b>{l.unidade}</b></p><p>Aluguel: {reais(l.valor_atual)} por mês, para pagar todo dia {diaDoVencimento(l)}</p>{l.renovado_de && <p>Contrato renovado. A partir de {dataBR(l.renovado_de)}: {reais(l.valor_centavos)} por mês</p>}{l.caucao_centavos > 0 && <p>Caução: {reais(l.caucao_centavos)}. Fica guardado para a sua saída.</p>}{l.cota !== null && <p>Luz incluída: {l.cota} kWh por mês</p>}<p>De {dataBR(l.inicio)} até {dataBR(l.fim)}</p></div>
     {l.contrato_texto && <a className="botao claro" href={`#/lercontrato/${id}`}>Ler o contrato</a>}
     {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}
     <Renovacoes l={l} />{l.vistoria.length > 0 && <VerVistoria l={l} />}

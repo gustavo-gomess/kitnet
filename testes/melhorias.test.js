@@ -338,3 +338,50 @@ test('vistoria: o gestor coloca e apaga, a pessoa só vê as dela', async () => 
   assert.equal((await gestor('POST', `/locacoes/${id}/cancelar`, {})).status, 200);
   assert.deepEqual([await existe(f.arquivo_id), await quantos('fotos_vistoria where locacao_id = $1', [id])], [0, 0]);
 });
+
+test('dia do vencimento: contrato, cobranças, luz, renovação e próximos meses usam o dia escolhido', async () => {
+  // Começou há 2 meses e 10 dias. O dia escolhido é um dia antes do dia do início, então cada mês vence quase um mês depois.
+  const inicio = `${somaMeses(somaDias(hoje(), -10), -2).slice(0, 8)}20`, dia = 19;
+  const { id } = (await beto('POST', '/locacoes', { unidade_id: 7 })).j;
+  await mandarDocumentos(beto, id);
+  await beto('POST', `/locacoes/${id}/enviar`, {});
+  await db.q('update unidades set cota_kwh = 10 where id = 7');
+  const termos = { inicio, meses: 12, valor_centavos: 30000, caucao_centavos: 30000, multa_centavos: 30000 };
+  const aprovar = (dia_vencimento) => gestor('POST', `/locacoes/${id}/aprovar`, { ...termos, dia_vencimento });
+  for (const d of [0, 29, 5.5, '5']) assert.equal((await aprovar(d)).status, 400, String(d));
+  const br = (d) => d.split('-').reverse().join('/');
+  assert.equal((await aprovar(undefined)).status, 200);
+  assert.ok((await locacao(id)).contrato_texto.includes(`todo dia 20. O primeiro vencimento é em ${br(somaMeses(inicio, 1))}`), 'sem escolher, como antes');
+  assert.equal((await aprovar(dia)).status, 200);
+  const venc = (i) => `${somaMeses(inicio, i + 1).slice(0, 8)}19`;
+  assert.ok((await locacao(id)).contrato_texto.includes(`todo dia 19. O primeiro vencimento é em ${br(venc(1))}`));
+
+  await gestor('PUT', `/locacoes/${id}/assinado`, JPG);
+  assert.equal((await gestor('POST', `/locacoes/${id}/ativar`, { ja_pagos: true })).status, 200);
+  const alugueis = async () => (await locacao(id)).cobrancas.filter((c) => c.tipo === 'aluguel');
+  const lista = await alugueis();
+  assert.ok(lista.length >= 1);
+  for (const [i, c] of lista.entries()) {
+    assert.deepEqual([c.periodo_inicio, c.periodo_fim, c.vencimento], [somaMeses(inicio, i), somaMeses(inicio, i + 1), venc(i + 1)]);
+    assert.equal(c.situacao, c.vencimento < hoje() ? 'paga' : 'aberta', 'só o que venceu entra como já pago');
+  }
+  await gestor('GET', '/painel');
+  assert.equal((await alugueis()).length, lista.length, 'abrir de novo não repete');
+
+  await gestor('POST', `/locacoes/${id}/leitura`, { medidor: 100, data: inicio });
+  const luz = await gestor('POST', `/locacoes/${id}/leitura`, { medidor: 900 });
+  assert.ok(luz.j.valor > 0);
+  const contaLuz = (await locacao(id)).cobrancas.find((c) => c.tipo === 'luz').vencimento;
+  assert.equal(contaLuz, [1, 2, 3, 4].map(venc).find((v) => v >= somaDias(hoje(), 5)), 'a luz vence junto com o aluguel');
+
+  // Próximos meses: um aluguel por mês. O último do contrato vence depois do fim do prazo, mas é do contrato.
+  await db.q('update locacoes set meses = 4 where id = $1', [id]);
+  const { proximos } = (await gestor('GET', '/evolucao?tipo=box')).j;
+  const doPrazo = [1, 2, 3, 4].map((i) => venc(i).slice(0, 7));
+  for (const m of proximos) assert.deepEqual([m.contrato, m.se_renovar], doPrazo.includes(m.mes) ? [30000, 0] : [0, 30000], m.mes);
+
+  assert.equal((await gestor('POST', `/locacoes/${id}/renovar`, { meses: 6, valor_centavos: 33000, multa_centavos: 30000 })).status, 200);
+  const termo = (await locacao(id)).renovacao;
+  assert.deepEqual([termo.inicio, termo.fim], [somaMeses(inicio, 4), somaMeses(inicio, 10)]);
+  assert.ok(termo.contrato_texto.includes(`todo dia 19. O primeiro vencimento com este valor é em ${br(venc(5))}`));
+});

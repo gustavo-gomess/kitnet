@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { reais, dataBR, somaMeses, dias, hoje, valorHoje } from './calculos.js';
+import { reais, dataBR, diaDoVencimento, somaMeses, vencimentoDoMes, dias, hoje, valorHoje } from './calculos.js';
 
 export const MODELOS = {
   kitnet: `CONTRATO DE LOCAÇÃO DE KITNET
@@ -111,10 +111,10 @@ export function preencher(modelo, { ajustes, usuario, unidade, locacao, outros }
   const v = {
     dono: ajustes.nome, dono_documento: ajustes.documento, inquilino: usuario.nome, cpf: cpfBR(usuario.cpf), celular: usuario.celular,
     unidade: unidade.endereco ? `${unidade.nome}, em ${unidade.endereco}` : unidade.nome, descricao: unidade.descricao, meses: locacao.meses, inicio: dataBR(locacao.inicio),
-    fim: dataBR(somaMeses(locacao.inicio, locacao.meses)), aluguel: reais(locacao.valor_centavos), dia: Number(locacao.inicio.slice(8)),
+    fim: dataBR(somaMeses(locacao.inicio, locacao.meses)), aluguel: reais(locacao.valor_centavos), dia: diaDoVencimento(locacao),
     luz: locacao.cota_kwh == null ? 'Este contrato não prevê cobrança extra de luz.'
       : `O uso de até ${locacao.cota_kwh} kWh por mês já está incluído. O que passar disso é uma despesa de consumo, separada do aluguel, medida pela leitura do medidor da unidade. Hoje o valor é de ${reaisKwh(ajustes.luz_preco)} por kWh a mais. Se a tarifa da distribuidora mudar, o dono avisa antes o novo valor.`,
-    primeiro_vencimento: dataBR(somaMeses(locacao.inicio, 1)), caucao: reais(locacao.caucao_centavos), multa: reais(locacao.multa_centavos), hoje: dataBR(hoje()), ...outros,
+    primeiro_vencimento: dataBR(vencimentoDoMes(locacao.inicio, 1, locacao.dia_vencimento)), caucao: reais(locacao.caucao_centavos), multa: reais(locacao.multa_centavos), hoje: dataBR(hoje()), ...outros,
   };
   return modelo.replace(/\{\{(\w+)\}\}/g, (_, k) => v[k] ?? '');
 }

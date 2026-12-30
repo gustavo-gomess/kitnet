@@ -193,3 +193,5 @@ create table if not exists fotos_vistoria (
   arquivo_id text not null unique references arquivos(id) on delete cascade,
   criado_em timestamptz not null default now()
 );
+-- Dia do mês em que o aluguel vence. Vazio: no mesmo dia em que o aluguel começou. O mês usado não muda.
+alter table locacoes add column if not exists dia_vencimento int check (dia_vencimento between 1 and 28);

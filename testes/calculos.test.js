@@ -82,3 +82,35 @@ test('luz: cobra só o que passou da cota', () => {
   assert.equal(c.contaLuz({ ...b, atual: 1250, ate: '2027-03-01' }).extra, 50, 'dois meses, duas cotas');
   assert.equal(c.contaLuz({ ...b, atual: 1101, preco: 0.9537 }).valor, 95);
 });
+test('dia do vencimento: o mês usado não muda, e vence sempre depois dele', () => {
+  const ver = (inicio, ate, dia) => c.mesesDeAluguel(inicio, ate, dia).map((m) => [m.de, m.ate, m.vencimento].map((d) => d.slice(5)).join(' '));
+  assert.deepEqual(ver('2027-01-10', '2027-04-30', 15), ['01-10 02-10 02-15', '02-10 03-10 03-15', '03-10 04-10 04-15'], 'dia depois do início: mesmo mês');
+  assert.deepEqual(ver('2027-01-10', '2027-04-30', 5), ['01-10 02-10 03-05', '02-10 03-10 04-05'], 'dia antes do início: mês seguinte');
+  assert.deepEqual(ver('2027-01-10', '2027-04-30', 10), ver('2027-01-10', '2027-04-30'), 'mesmo dia: nada muda');
+  // dia 31: em fevereiro o mês usado termina dia 28, mas o vencimento não se repete nem pula
+  assert.deepEqual(ver('2027-01-31', '2027-06-01', 28), ['01-31 02-28 03-28', '02-28 03-31 04-28', '03-31 04-30 05-28']);
+  assert.deepEqual(ver('2027-01-31', '2027-05-01', 5), ['01-31 02-28 03-05', '02-28 03-31 04-05']);
+  assert.deepEqual(ver('2027-11-20', '2028-02-28', 5), ['11-20 12-20 01-05', '12-20 01-20 02-05'], 'passa o ano');
+  for (const inicio of ['2027-01-01', '2027-01-28', '2027-01-29', '2028-01-30', '2028-02-29', '2027-08-31']) for (let dia = 1; dia <= 28; dia++) {
+    const l = c.mesesDeAluguel(inicio, '2030-12-31', dia);
+    assert.equal(new Set(l.map((m) => m.vencimento.slice(0, 7))).size, l.length, 'um por mês');
+    assert.ok(l.every((m, i) => m.vencimento >= m.ate && c.dias(m.ate, m.vencimento) <= 31 && (!i || m.de === l[i - 1].ate)), `${inicio} dia ${dia}`);
+  }
+});
+test('dia do vencimento: a saída cobra os dias usados, mesmo do que o app ainda não criou', () => {
+  // Começou dia 10, vence dia 5. Sai em 25/03: usou 10/01-10/02 (vence 05/03), 10/02-10/03 (vence 05/04) e 15 dias de 10/03-10/04 (vence 05/05).
+  const locacao = { inicio: '2027-01-10', dia_vencimento: 5, meses: 12, multa_centavos: 0, valor_centavos: 93000 };
+  const um = { tipo: 'aluguel', situacao: 'aberta', descricao: 'A', periodo_inicio: '2027-01-10', periodo_fim: '2027-02-10', vencimento: '2027-03-05', valor_centavos: 93000 };
+  const conta = (cobrancas, saida = '2027-03-25') => c.acertoSaida({ locacao, cobrancas, saida, dia: saida });
+  assert.deepEqual(conta([um]).debitos, [
+    { texto: 'A em aberto, com multa e juros', valor: 93000 + 1860 + 620 }, // 2% e 20 dias de 1% ao mês
+    { texto: 'Aluguel de 10/02 a 10/03 em aberto', valor: 93000 }, // ainda não venceu: sem multa
+    { texto: 'Aluguel de 10/03 a 10/04: 15 dias usados', valor: 45000 }, // 93000 × 15 ÷ 31
+  ]);
+  assert.deepEqual(conta([{ ...um, situacao: 'paga' }]).debitos.map((d) => d.valor), [93000, 45000]);
+  assert.equal(conta([{ ...um, situacao: 'paga' }], '2027-01-20').creditos[0].valor, 63000, 'pago antes e não usado: 21 de 31 dias');
+  assert.deepEqual(conta([um], '2027-03-10').debitos.length, 2, 'sair no dia em que o mês termina não começa outro');
+  // Começou dia 31, vence dia 28: sai no meio de março
+  const fim = c.acertoSaida({ locacao: { ...locacao, inicio: '2027-01-31', dia_vencimento: 28 }, cobrancas: [], saida: '2027-03-15', dia: '2027-03-15' });
+  assert.deepEqual(fim.debitos.map((d) => d.valor), [93000, 45000], 'fevereiro inteiro e 15 dos 31 dias de 28/02 a 31/03');
+});
