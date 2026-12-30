@@ -1,4 +1,4 @@
-import { mesesDeAluguel, somaDias, somaMeses } from '../../server/calculos.js';
+import { dias, mesesDeAluguel, somaDias, somaMeses } from '../../server/calculos.js';
 import { useEffect, useState } from 'react';
 import { valorHoje } from '../../server/calculos.js';
 import { api, centavos, maisNovaPrimeiro, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
@@ -85,8 +85,8 @@ export function Chamados() {
   return <Tela titulo="Problemas avisados" voltar="#/mais">{!d ? <Carregando erro={erro} tentar={r} /> : d.reclamacoes.length ? d.reclamacoes.map((x) => <Chamado key={`${x.id}${x.situacao}`} r={x} feito={r} />) : <p>Ninguém avisou problema ainda.</p>}</Tela>;
 }
 
-// Quem está na unidade agora: aluguel ou pedido em andamento.
-const noLugar = (locacoes, u) => locacoes?.find((l) => l.unidade_id === u.id && !['recusada', 'encerrada'].includes(l.situacao));
+// Quem está na unidade agora: aluguel ou pedido em andamento. Pedido pela metade ainda não segura a unidade.
+const noLugar = (locacoes, u) => locacoes?.find((l) => l.unidade_id === u.id && !['documentos', 'recusada', 'encerrada'].includes(l.situacao));
 const ocupada = (l) => !l ? 'Ocupada' : l.situacao === 'ativa' ? `Alugada para ${l.inquilino}` : `Pedido de ${l.inquilino}`;
 export function Unidades({ voltar }) {
   const [d, r, erro] = useDados('/unidades');
@@ -132,12 +132,14 @@ function FormUnidade({ u, nova, recarregar }) {
   </Tela>;
 }
 
+const comecou = (l) => { const n = dias(new Date(l.criado_em).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }), hoje()); return n < 1 ? 'Começou hoje' : n === 1 ? 'Começou ontem' : `Começou há ${n} dias`; };
 export function Locacoes() {
   const [d, r, erro] = useDados('/locacoes');
   if (!d) return <Tela titulo="Aluguéis"><Carregando erro={erro} tentar={r} /></Tela>;
-  const grupo = (t, l, junto) => l.length > 0 && <><h2>{t}</h2><ul className="lista">{l.map((x) => <li key={x.id}><a href={`#/locacao/${x.id}`}><span>{x.inquilino}<small>{x.unidade}{!junto && `. ${nomeSituacao(x)}`}</small></span><b>›</b></a></li>)}</ul></>;
+  const metade = d.filter((x) => x.situacao === 'documentos');
+  const grupo = (t, l, junto) => l.length > 0 && <><h2>{t}</h2>{l === metade && <p>A pessoa começou e ainda não enviou. A unidade continua livre para os outros.</p>}<ul className="lista">{l.map((x) => <li key={x.id}><a href={`#/locacao/${x.id}`}><span>{x.inquilino}<small>{x.unidade}{!junto && `. ${l === metade ? comecou(x) : nomeSituacao(x)}`}</small></span><b>›</b></a></li>)}</ul></>;
   return <Tela titulo="Aluguéis">{!d.length && <><p>Nenhum pedido ainda. Mande o endereço do app para os interessados.</p><Convidar /></>}
-    {grupo('Pedidos', d.filter((x) => ['analise', 'assinar', 'conferir'].includes(x.situacao)))}{grupo('Alugados', d.filter((x) => x.situacao === 'ativa'), true)}{grupo('Antigos', d.filter((x) => ['recusada', 'encerrada'].includes(x.situacao)))}</Tela>;
+    {grupo('Pedidos', d.filter((x) => ['analise', 'assinar', 'conferir'].includes(x.situacao)))}{grupo('Pedidos pela metade', metade)}{grupo('Alugados', d.filter((x) => x.situacao === 'ativa'), true)}{grupo('Antigos', d.filter((x) => ['recusada', 'encerrada'].includes(x.situacao)))}</Tela>;
 }
 
 export const Convidar = () => <a className="botao zap" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`Oi! Veja as kitnets e os boxes para alugar e faça seu pedido por aqui: ${location.origin}`)}`}>Mandar pelo WhatsApp</a>;
@@ -160,6 +162,7 @@ export function Locacao({ id }) {
     <p><b>{l.unidade}</b>. {nomeSituacao(l)}.</p>{l.cpf && <p className="miudo">CPF {cpfBR(l.cpf)}</p>}
     <a className="botao zap" target="_blank" rel="noreferrer" href={zap(l.celular, `Oi, ${l.inquilino.split(' ')[0]}!`)}>WhatsApp {foneBR(l.celular)}</a>
     {l.situacao === 'recusada' && !desistiu(l) && l.motivo && <p className="caixa">Motivo: {l.motivo}</p>}
+    {l.situacao === 'documentos' && <><p className="caixa">{comecou(l)}. {l.unidade} continua livre para os outros até a pessoa enviar o pedido.</p><Recusar post={post} metade /></>}
     {l.situacao === 'analise' && <Aprovar l={l} feito={r} />}
     {l.situacao === 'assinar' && <><div className="caixa">{l.motivo ? <><p>Você pediu para assinar de novo. Avise a pessoa.</p><p>Motivo: {l.motivo}</p></> : <p>O contrato já está no app da pessoa. Avise que ela pode assinar.</p>}</div>
       <a className="botao zap" target="_blank" rel="noreferrer" href={zap(l.celular, `Oi, ${l.inquilino.split(' ')[0]}! ${l.motivo ? `Você precisa assinar o contrato (${l.unidade}) de novo. Motivo: ${l.motivo}\nEntre no app para assinar` : `Seu pedido (${l.unidade}) foi aprovado. Entre no app para assinar o contrato`}: ${location.origin}`)}>{l.motivo ? 'Avisar para assinar de novo' : 'Avisar que foi aprovado'}</a>
@@ -173,7 +176,8 @@ export function Locacao({ id }) {
       <Devolver post={post} /></>}
     {['analise', 'assinar', 'conferir'].includes(l.situacao) && <Recusar post={post} />}
     {['ativa', 'encerrada'].includes(l.situacao) && <Ativa l={l} feito={r} />}
-    {l.documentos.length > 0 && l.situacao !== 'analise' && <details><summary>Documentos da pessoa</summary><Docs l={l} /></details>}
+    {l.documentos.length > 0 && !['documentos', 'analise'].includes(l.situacao) && <details><summary>Documentos da pessoa</summary><Docs l={l} /></details>}
+    {l.documentos.length > 0 && l.situacao === 'encerrada' && <Confirmar botao="Apagar os documentos da pessoa" pergunta={`Apagar os documentos de ${l.inquilino}?`} sim="Sim, apagar" acao={async () => { await api(`/locacoes/${id}/documentos`, { metodo: 'DELETE' }); await r(); }}><p>Não tem volta. As fotos do RG ou CNH{l.tipo === 'kitnet' && ' e o comprovante de renda'} são apagadas. O contrato e os pagamentos continuam guardados.</p></Confirmar>}
     {!['recusada'].includes(l.situacao) && <Senha l={l} />}
   </Tela>;
 }
@@ -187,9 +191,9 @@ export function Arquivo({ id, tipo }) {
     <a className="botao claro" href={`/api/arquivos/${id}?baixar=1`} download>Baixar</a>
   </Tela>;
 }
-function Recusar({ post }) {
+function Recusar({ post, metade }) {
   const [motivo, setMotivo] = useState('');
-  return <Confirmar botao="Não aprovar" pergunta="Não aprovar este pedido?" sim="Sim, não aprovar" acao={() => post('cancelar', { motivo })}><p>Os documentos da pessoa serão apagados.</p><Campo rotulo="Motivo (a pessoa vai ler)" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Confirmar>;
+  return <Confirmar botao={metade ? 'Encerrar este pedido' : 'Não aprovar'} pergunta={metade ? 'Encerrar este pedido?' : 'Não aprovar este pedido?'} sim={metade ? 'Sim, encerrar' : 'Sim, não aprovar'} acao={() => post('cancelar', { motivo })}><p>{metade ? 'Os documentos que a pessoa já mandou serão apagados.' : 'Os documentos da pessoa serão apagados.'}</p><Campo rotulo="Motivo (a pessoa vai ler)" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Confirmar>;
 }
 function Devolver({ post }) {
   const [motivo, setMotivo] = useState('');

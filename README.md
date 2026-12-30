@@ -87,7 +87,9 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - Gráfico de pagamentos em dia: aluguel e luz, pelo mês em que a conta venceu. O gráfico de recebido usa o dia em que o dinheiro entrou, como o relatório da contadora.
 - Próximos 6 meses: o que vence dentro do prazo do contrato aparece separado do que depende de a pessoa continuar. Quem disse que vai sair não entra na segunda parte.
 - Caução não entra como receita. O que for descontado dele na saída entra.
-- Se o pedido não é aprovado, os documentos são apagados.
+- Se o pedido não é aprovado, os documentos são apagados. Trocar a foto da unidade apaga a anterior.
+- Quem já saiu: os documentos só são apagados quando o gestor manda, no aluguel encerrado. O contrato e os pagamentos ficam.
+- Pedido que a pessoa não terminou de enviar não segura a unidade. O gestor vê em Aluguéis, em "Pedidos pela metade", e pode encerrar.
 
 ## Próxima etapa
 
@@ -103,6 +105,7 @@ Ficou fora da primeira entrega, e o app mostra isso ao gestor em Gestão > O que
 - Kitnet pede RG ou CNH e comprovante de renda. Box pede só RG ou CNH.
 - Cada kitnet com cota de luz tem um medidor próprio. Sem ele não dá para saber quem usou o quê.
 - Água não é cobrada à parte.
+- Por quanto tempo guardar os documentos de quem já saiu. O advogado precisa dizer. Por isso o app não apaga nada sozinho.
 - Na renovação, o app aceita qualquer valor de aluguel. O advogado precisa dizer de quanto em quanto tempo ele pode mudar e conferir o texto do termo de renovação.
 - Se a pessoa sai e recebe de volta parte de um aluguel já pago, o relatório do mês em que ela pagou continua com o valor cheio. Pergunte à contadora como registrar essa devolução.
 - A cláusula de luz separa essa despesa do aluguel. Peça para o advogado conferir junto com as regras de energia solar (Lei 14.300).

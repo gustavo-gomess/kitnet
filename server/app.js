@@ -208,9 +208,14 @@ export function criarApp(db) {
   app.put('/api/unidades/:id/foto', cuida, corpoArquivo[1], async (req, res) => {
     temArquivo(req);
     exige(tipoReal(req.body)?.startsWith('image/'), 'Envie uma foto.');
-    const id = await guardar(req.eu.id, req.body, 'foto', { publico: true });
-    await q('update unidades set foto_id = $1 where id = $2', [id, req.params.id]);
-    res.json({ foto_id: id });
+    res.json(await tx(async (fn) => {
+      const [u] = await fn('select id, foto_id from unidades where id = $1 for update', [Number(req.params.id) || 0]);
+      exige(u, 'Unidade não encontrada.', 404);
+      const id = await guardar(req.eu.id, req.body, 'foto', { publico: true, fn });
+      await fn('update unidades set foto_id = $1 where id = $2', [id, u.id]);
+      await fn('delete from arquivos where id = $1', [u.foto_id]);
+      return { foto_id: id };
+    }));
   });
 
   // ---------- locações ----------
@@ -254,7 +259,7 @@ export function criarApp(db) {
 
   app.get('/api/locacoes', logado, async (req, res) => {
     const dele = req.eu.papel === 'inquilino';
-    const lista = await q(`${SQL_LOCACAO} ${dele ? 'where l.inquilino_id = $1' : "where l.situacao <> 'documentos'"} order by l.id desc`, dele ? [req.eu.id] : []);
+    const lista = await q(`${SQL_LOCACAO} ${dele ? 'where l.inquilino_id = $1' : ''} order by l.id desc`, dele ? [req.eu.id] : []);
     res.json(dele ? await Promise.all(lista.map(detalhes)) : lista);
   });
   app.get('/api/locacoes/:id', logado, async (req, res) => {
@@ -307,7 +312,7 @@ export function criarApp(db) {
   // desistir (inquilino) ou recusar (gestor), antes de a locação começar
   app.post('/api/locacoes/:id/cancelar', logado, async (req, res) => {
     const l = await locacao(req, ['documentos', 'analise', 'assinar', 'conferir']);
-    const motivo = req.eu.papel === 'gestor' ? texto(req.body.motivo, 300) || 'O pedido não foi aprovado.' : `Você desistiu do pedido.${(await q('select 1 from documentos where locacao_id=$1', [l.id])).length ? ' Os documentos que você enviou foram apagados.' : ''}`;
+    const motivo = req.eu.papel === 'gestor' ? texto(req.body.motivo, 300) || (l.situacao === 'documentos' ? 'O pedido ficou pela metade, e o dono encerrou. Se ainda quiser alugar, peça de novo.' : 'O pedido não foi aprovado.') : `Você desistiu do pedido.${(await q('select 1 from documentos where locacao_id=$1', [l.id])).length ? ' Os documentos que você enviou foram apagados.' : ''}`;
     await tx(async (fn) => {
       const antes = await contratosDe(fn, l.id);
       await fn("update locacoes set situacao='recusada', motivo=$2, contrato_id=null, contrato_texto=null, assinado_id=null, final_id=null where id=$1", [l.id, motivo]);
@@ -315,6 +320,13 @@ export function criarApp(db) {
       await fn('delete from arquivos where id in (select arquivo_id from documentos where locacao_id=$1) or id in ($2,$3,$4)', [l.id, antes.contrato_id, antes.assinado_id, antes.final_id]);
     });
     if (req.eu.papel === 'gestor') await contar(l, 'pedido_encerrado');
+    res.json({ ok: true });
+  });
+
+  // Quem já saiu: o gestor decide quando apagar. O app não apaga sozinho por prazo.
+  app.delete('/api/locacoes/:id/documentos', gestor, async (req, res) => {
+    const l = await locacao(req, ['encerrada']);
+    await q('delete from arquivos where id in (select arquivo_id from documentos where locacao_id=$1)', [l.id]);
     res.json({ ok: true });
   });
 

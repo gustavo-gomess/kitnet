@@ -65,3 +65,44 @@ test('endereço: sai no contrato e no termo, não no anúncio', async () => {
   assert.match((await locacao(1)).renovacao.contrato_texto, /da unidade Kitnet 1, em Rua Inventada, 100, São Paulo, SP, que começou/);
   await gestor('POST', '/locacoes/1/renovacao/cancelar', {});
 });
+
+test('documentos antigos: só o gestor apaga, e só de quem já saiu', async () => {
+  // pedido pela metade: aparece para o gestor, não segura a unidade, e encerrar apaga o que já veio
+  const { id } = (await beto('POST', '/locacoes', { unidade_id: 3 })).j;
+  await beto('PUT', `/locacoes/${id}/documentos/frente`, JPG);
+  const metade = (await gestor('GET', '/locacoes')).j.find((l) => l.id === id);
+  assert.ok(metade.situacao === 'documentos' && metade.criado_em);
+  assert.ok((await gestor('GET', '/unidades')).j.find((u) => u.id === 3).livre);
+  const [doc] = (await locacao(id)).documentos;
+  assert.equal((await gestor('DELETE', `/locacoes/${id}/documentos`)).status, 409, 'pedido em andamento não perde documento');
+  assert.equal((await maria('POST', `/locacoes/${id}/cancelar`, {})).status, 404);
+  assert.equal((await gestor('POST', `/locacoes/${id}/cancelar`, {})).status, 200);
+  assert.equal(await existe(doc.arquivo_id), 0);
+  assert.match((await locacao(id, beto)).motivo, /pela metade/);
+
+  // aluguel encerrado (locação 2): apaga os documentos e mantém o resto
+  await gestor('PUT', '/locacoes/2/assinado', PDF);
+  await gestor('POST', '/locacoes/2/ativar', {});
+  await soGestor('DELETE', '/locacoes/2/documentos');
+  assert.equal((await gestor('DELETE', '/locacoes/2/documentos')).status, 409, 'quem ainda mora continua com os documentos');
+  await gestor('POST', `/cobrancas/${(await locacao(2)).cobrancas[0].id}/receber`, {});
+  await gestor('POST', '/locacoes/2/encerrar', {});
+  const antes = await locacao(2);
+  assert.equal(antes.documentos.length, 3);
+  assert.equal((await gestor('DELETE', '/locacoes/2/documentos')).status, 200);
+  for (const d of antes.documentos) assert.equal(await existe(d.arquivo_id), 0);
+  const depois = await locacao(2);
+  assert.deepEqual([depois.documentos.length, depois.assinado_id, depois.cobrancas.length], [0, antes.assinado_id, antes.cobrancas.length]);
+  assert.equal(await existe(depois.assinado_id), 1, 'o contrato continua');
+});
+
+test('foto da unidade: trocar apaga a anterior', async () => {
+  const trocar = async () => (await gestor('PUT', '/unidades/3/foto', JPG)).j.foto_id;
+  const antiga = await trocar(), nova = await trocar();
+  assert.deepEqual([await existe(antiga), await existe(nova)], [0, 1]);
+  const total = await quantos('arquivos');
+  assert.equal((await gestor('PUT', '/unidades/999/foto', JPG)).status, 404);
+  assert.equal((await gestor('PUT', '/unidades/3/foto', PDF)).status, 400);
+  assert.equal(await quantos('arquivos'), total, 'erro não deixa arquivo solto');
+  await soGestor('PUT', '/unidades/3/foto', JPG);
+});
