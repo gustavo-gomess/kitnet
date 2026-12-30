@@ -2,7 +2,7 @@ import { avisoCurto, diaDoVencimento, dias, mesesDeAluguel, somaDias, somaMeses,
 import { useEffect, useRef, useState } from 'react';
 import { valorHoje } from '../../server/calculos.js';
 import { api, centavos, maisNovaPrimeiro, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, FotosVistoria, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, esquecer, trocarPor, useAcao, useDados, usePergunta, useRascunho, voltarPara } from './ui.jsx';
+import { AvisosNoCelular, Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, FotosVistoria, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, esquecer, trocarPor, useAcao, useDados, usePergunta, useRascunho, voltarPara } from './ui.jsx';
 import { CampoFone, CampoSenha } from './publico.jsx';
 
 const Valor = (p) => <Campo inputMode="decimal" {...p} />;
@@ -408,7 +408,7 @@ function Saida({ l, feito }) {
 }
 
 export function Mais({ sair }) {
-  return <Tela titulo="Mais"><a className="botao claro" href="#/guia">Aprender a usar o app</a><a className="botao claro" href="#/luz">Luz dos inquilinos</a><a className="botao claro" href="#/chamados">Problemas avisados</a><a className="botao claro" href="#/dados">Meus dados e Pix</a><a className="botao claro" href="#/avisos">Avisos pelo WhatsApp</a><a className="botao claro" href="#/modelos">Texto dos contratos</a><a className="botao claro" href="#/copia">Cópia de segurança</a><a className="botao claro" href="#/senha">Trocar minha senha</a><Confirmar tipo="link" botao="Sair do app" pergunta="Quer sair do app?" sim="Sim, sair" acao={sair}><p>Para voltar, você vai precisar do celular e da senha.</p></Confirmar></Tela>;
+  return <Tela titulo="Mais"><AvisosNoCelular para="É de graça. O app avisa na hora quando chega pedido, pagamento, problema ou aviso de saída." /><a className="botao claro" href="#/guia">Aprender a usar o app</a><a className="botao claro" href="#/luz">Luz dos inquilinos</a><a className="botao claro" href="#/chamados">Problemas avisados</a><a className="botao claro" href="#/dados">Meus dados e Pix</a><a className="botao claro" href="#/avisos">Avisos pelo WhatsApp</a><a className="botao claro" href="#/modelos">Texto dos contratos</a><a className="botao claro" href="#/copia">Cópia de segurança</a><a className="botao claro" href="#/senha">Trocar minha senha</a><Confirmar tipo="link" botao="Sair do app" pergunta="Quer sair do app?" sim="Sim, sair" acao={sair}><p>Para voltar, você vai precisar do celular e da senha.</p></Confirmar></Tela>;
 }
 
 // Baixa tudo o que está no banco. O servidor só marca a data quando terminou de mandar.

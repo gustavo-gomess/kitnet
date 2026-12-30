@@ -159,6 +159,7 @@ const FUNCIONA = [
   ['Renovação e saída', 'Contrato novo, aviso do dia da saída, multa proporcional e a conta do caução.'],
   ['Fotos da entrada e da saída', 'Mostram como a kitnet ou o box estava, para combinar os consertos.'],
   ['Gestão', 'Gráficos, quem está atrasado, contratos no fim e o relatório da contadora.'],
+  ['Avisos no celular', 'De graça: você sabe na hora de pedido, pagamento, problema e saída. A pessoa é lembrada das contas.'],
   ['Cópia de segurança', 'Você baixa um arquivo com tudo, e o app lembra uma vez por mês.'],
   ['Gastos e quanto sobra', 'Você anota consertos, água e impostos, e vê quanto sobra por mês e por unidade.'],
 ];

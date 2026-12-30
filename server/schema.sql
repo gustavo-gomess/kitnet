@@ -207,3 +207,17 @@ create table if not exists gastos (
   valor_centavos int not null check (valor_centavos > 0),
   criado_em timestamptz not null default now()
 );
+-- Avisos no celular (Web Push). A chave privada fica só aqui: nenhuma rota lê esta tabela inteira, e ela não entra na cópia.
+create table if not exists push_chaves (
+  id int primary key default 1 check (id = 1),
+  publica text not null,
+  privada text not null
+);
+-- Um aparelho por entrada no app. Sair, trocar a senha ou a entrada vencer tira o aparelho junto.
+create table if not exists push_inscricoes (
+  endpoint text primary key,
+  usuario_id int not null references usuarios(id) on delete cascade,
+  sessao text not null unique references sessoes(token_hash) on delete cascade,
+  p256dh text not null,
+  auth text not null
+);

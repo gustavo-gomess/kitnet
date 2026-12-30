@@ -19,3 +19,19 @@ self.addEventListener('fetch', (e) => {
     }
   })());
 });
+
+// Avisos no celular. O servidor manda só um texto geral, sem nome nem valor.
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data.json(); } catch { /* sem texto: mostra o geral */ }
+  e.waitUntil(self.registration.showNotification(m.titulo || 'Tem novidade no app', { body: m.texto || 'Toque para ver.', tag: m.marca, icon: '/icone-192.png', lang: 'pt-BR' }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const [aberto] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (!aberto) return self.clients.openWindow('/#/');
+    await aberto.focus().catch(() => {});
+    return aberto.navigate('/#/').catch(() => {});
+  })());
+});

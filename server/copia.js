@@ -3,7 +3,7 @@
 import { createReadStream } from 'node:fs';
 import { createGunzip } from 'node:zlib';
 
-const FORA = ['sessoes']; // quem está dentro do app
+const FORA = ['sessoes', 'push_chaves', 'push_inscricoes']; // quem está dentro do app, e a chave secreta e os aparelhos dos avisos
 const nome = (s) => `"${s.replace(/"/g, '""')}"`;
 export const DIAS_ENTRE_COPIAS = 30;
 

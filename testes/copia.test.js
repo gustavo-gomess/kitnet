@@ -12,7 +12,7 @@ import { restaurar } from '../server/copia.js';
 import { ano, basico } from '../server/dados-exemplo.js';
 import { hoje, somaDias } from '../server/calculos.js';
 
-const FORA = ['sessoes'];
+const FORA = ['sessoes', 'push_chaves', 'push_inscricoes'];
 const pasta = mkdtempSync(join(tmpdir(), 'kitnet-copia-')), arquivo = join(pasta, 'copia.gz');
 let db, srv, url, quebrar = null, copia;
 const ligar = (banco) => { const s = criarApp(banco).app.listen(0); return [s, `http://localhost:${s.address().port}/api`]; };
@@ -44,6 +44,7 @@ before(async () => {
   await db.q("select setval('cobrancas_id_seq', 9500)");
   await db.q("insert into avisos (chave,valores) values ('recebido-9400','[\"a\",{\"b\":null}]')");
   for (let i = 0; i < 3; i++) await db.q("insert into arquivos (id, dono_id, mime, nome, dados) values ($1,2,'image/jpeg','grande',$2)", [`grande${i}`, randomBytes(4_000_000)]);
+  await db.q("insert into push_chaves (publica, privada) values ('PUBLICA-TESTE','SEGREDO-DO-PUSH')");
   [srv, url] = ligar(db);
 });
 after(async () => { srv.closeAllConnections(); srv.close(); await db.fechar(); rmSync(pasta, { recursive: true, force: true }); });
@@ -86,6 +87,7 @@ test('a cópia tem todas as tabelas, menos as entradas abertas', async () => {
   const linhas = gunzipSync(copia).toString().trimEnd().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(Object.keys(linhas[0].tabelas).sort(), (await tabelas(db)).filter((t) => !FORA.includes(t)).sort());
   assert.equal(linhas.at(-1).fim, true);
+  assert.doesNotMatch(JSON.stringify(linhas), /SEGREDO-DO-PUSH|PUBLICA-TESTE|push_chaves|push_inscricoes/);
   assert.ok((await db.q('select 1 from sessoes')).length > 0 && !copia.includes('token_hash') && !JSON.stringify(linhas).includes('token_hash'));
 });
 

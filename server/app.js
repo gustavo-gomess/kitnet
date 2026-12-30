@@ -11,6 +11,7 @@ import { codigoPix } from './pix.js';
 import * as asaas from './asaas.js';
 import { rotasAdmin } from './admin.js';
 import { DIAS_ENTRE_COPIAS, lerCopia } from './copia.js';
+import { TEXTOS_PUSH, criarChaves, enviarPush, lerInscricao } from './push.js';
 import { MODELOS_ZAP, enviarZap, zapLigado } from './whatsapp.js';
 import { MODELOS, preencher, contratoPDF, reciboPDF, relatorioPDF, evolucaoPDF } from './contrato.js';
 
@@ -47,7 +48,8 @@ function tipoReal(b) {
 const EXTENSAO = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 const pdfAssinado = (b) => b.includes('/ByteRange') && b.includes('/Contents');
 
-export function criarApp(db) {
+// "mandarPush" existe para o teste trocar o envio de verdade por um falso.
+export function criarApp(db, { mandarPush = enviarPush } = {}) {
   const { q, tx } = db;
   const app = express();
   app.set('trust proxy', 1);
@@ -381,6 +383,7 @@ export function criarApp(db) {
       if (e.code === '23505') throw new Aviso('Essa unidade acabou de ser reservada por outra pessoa. Escolha outra.', 409);
       throw e;
     }
+    avisarDono(`pedido-${l.id}`, 'pedido_novo');
     res.json({ ok: true });
   });
 
@@ -535,6 +538,7 @@ export function criarApp(db) {
       exige(ok.length, 'Este aluguel já terminou. Atualize a tela.', 409);
       if (data) await cancelarRenovacao(fn, l.id);
     });
+    if (data && data !== l.saida_em) avisarDono(`sai-${l.id}-${data}-${esteMinuto()}`, 'vai_sair');
     res.json({ ok: true });
   });
   async function cancelarRenovacao(fn, id) {
@@ -705,9 +709,58 @@ export function criarApp(db) {
     }
   }
 
-  // Manda cada aviso uma vez. Marca antes de enviar: se a resposta se perder, é melhor faltar um aviso do que repetir.
-  // Se a Meta recusar, guarda o motivo, e a próxima rodada tenta de novo.
+  // ---------- avisos no celular (push) ----------
+  // Só a parte pública sai daqui para a tela. A privada só é usada para assinar o envio.
+  async function chavesPush() {
+    const ler = async () => (await q('select publica, privada from push_chaves'))[0];
+    const tem = await ler();
+    if (tem) return tem;
+    const n = criarChaves();
+    await q('insert into push_chaves (publica, privada) values ($1,$2) on conflict do nothing', [n.publicKey, n.privateKey]);
+    return ler();
+  }
+  const usaPush = (req, res, next) => logado(req, res, () => { exige(req.eu.papel !== 'admin', 'O administrador não recebe avisos.', 403); next(); });
+  app.get('/api/push', usaPush, async (req, res) => res.json({ chave: (await chavesPush()).publica, ligado: (await q('select 1 from push_inscricoes where sessao=$1', [sha(cookie(req))])).length > 0 }));
+  app.put('/api/push', usaPush, async (req, res) => {
+    const i = lerInscricao(req.body), sessao = sha(cookie(req));
+    exige(i, 'Este navegador não serve para receber avisos. Tente pelo Chrome, ou pelo Safari no iPhone.');
+    await tx(async (fn) => {
+      await fn('delete from push_inscricoes where sessao=$1 or endpoint=$2', [sessao, i[0]]); // o aparelho pode ter sido de outra pessoa
+      await fn('insert into push_inscricoes (endpoint, p256dh, auth, usuario_id, sessao) values ($1,$2,$3,$4,$5)', [...i, req.eu.id, sessao]);
+    });
+    res.json({ ok: true });
+  });
+  app.delete('/api/push', usaPush, async (req, res) => {
+    await q('delete from push_inscricoes where sessao=$1', [sha(cookie(req))]);
+    res.json({ ok: true });
+  });
+  // Manda para os aparelhos da pessoa ou, sem celular, para os do gestor. Cada aviso sai uma vez.
+  // Quem chama não espera: um erro aqui nunca atrapalha o que a pessoa estava fazendo.
+  function empurrar(chave, celular, modelo) {
+    (async () => {
+      const lista = await q(`select i.* from push_inscricoes i join sessoes s on s.token_hash=i.sessao join usuarios u on u.id=i.usuario_id
+        where s.expira_em > now() and (u.celular=$1::text or ($1::text is null and u.papel='gestor'))`, [celular]);
+      if (!lista.length || !(await q('insert into avisos (chave) values ($1) on conflict do nothing returning chave', [`push-${chave}`])).length) return;
+      const chaves = await chavesPush(), [titulo, texto] = TEXTOS_PUSH[modelo];
+      await Promise.all(lista.map(async (i) => {
+        try { await mandarPush(i, { titulo, texto, marca: chave }, chaves); } catch (e) {
+          if ([404, 410].includes(e.statusCode)) await q('delete from push_inscricoes where endpoint=$1', [i.endpoint]); // a pessoa desligou no aparelho
+          else console.error(`push ${modelo}: ${e.statusCode ?? ''} ${e.message}`);
+        }
+      }));
+    })().catch((e) => console.error('push:', e.message));
+  }
+  const esteMinuto = () => Math.floor(Date.now() / 60_000); // dois toques seguidos dão um aviso só
+  const avisarDono = (chave, modelo) => empurrar(chave, null, modelo);
+
+  // Cada aviso sai pelos dois caminhos que estiverem ligados. Devolve se o WhatsApp aceitou.
   async function avisar(chave, celular, modelo, valores) {
+    empurrar(chave, celular, modelo);
+    return zapLigado() && avisarZap(chave, celular, modelo, valores);
+  }
+  // WhatsApp: manda cada aviso uma vez. Marca antes de enviar: se a resposta se perder, é melhor faltar um aviso do que repetir.
+  // Se a Meta recusar, guarda o motivo, e a próxima rodada tenta de novo.
+  async function avisarZap(chave, celular, modelo, valores) {
     const [novo] = await q(`insert into avisos (chave, celular, modelo, valores) values ($1,$2,$3,$4)
       on conflict (chave) do update set erro=null, celular=excluded.celular, valores=excluded.valores, enviado_em=now() where avisos.erro is not null returning chave`, [chave, celular, modelo, JSON.stringify(valores)]);
     if (!novo) return false;
@@ -718,15 +771,14 @@ export function criarApp(db) {
     }
   }
   // Conta para a pessoa o que acabou de acontecer no aluguel dela.
-  const contar = async (l, modelo, chave = `${modelo}-${l.id}-${Date.now()}`, valores = []) => { if (zapLigado()) await avisar(chave, l.celular, modelo, [l.inquilino.split(' ')[0], l.unidade, ...valores]); };
+  const contar = async (l, modelo, chave = `${modelo}-${l.id}-${Date.now()}`, valores = []) => { await avisar(chave, l.celular, modelo, [l.inquilino.split(' ')[0], l.unidade, ...valores]); };
   async function contarConta(c, modelo, valor, chave) {
-    if (!zapLigado()) return;
     const [p] = await q('select p.nome, p.celular from locacoes l join usuarios p on p.id=l.inquilino_id where l.id=$1', [c.locacao_id]);
     await avisar(chave, p.celular, modelo, [p.nome.split(' ')[0], c.descricao, calc.reais(valor)]);
   }
   const DO_DIA = ['conta_vencendo', 'conta_atrasada', 'contrato_terminando', 'resumo_do_dia']; // refeitos a cada rodada, com os dados de agora
   async function avisosDoDia(hora = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'America/Sao_Paulo' }))) {
-    if (!zapLigado() || hora < 9 || hora >= 20) return;
+    if (hora < 9 || hora >= 20) return;
     const dia = calc.hoje();
     const lista = await q(`select c.*, p.nome, p.celular from cobrancas c join locacoes l on l.id=c.locacao_id join usuarios p on p.id=l.inquilino_id
       where c.situacao='aberta' and c.informada_em is null and c.vencimento between $1 and $2 order by c.vencimento`, [calc.somaDias(dia, -7), calc.somaDias(dia, 5)]);
@@ -736,7 +788,7 @@ export function criarApp(db) {
       if (await avisar(`${atrasada ? 'atrasada' : 'vence'}-${c.id}`, c.celular, atrasada ? 'conta_atrasada' : 'conta_vencendo', valores)) await q('update cobrancas set avisada_em=now() where id=$1', [c.id]);
     }
     for (const l of await terminando(30)) if (l.fim >= dia && !l.quer_renovar && !l.renovacao) await contar(l, 'contrato_terminando', `termina-${l.id}-${l.fim}`, [calc.dataBR(l.fim)]);
-    for (const a of await q("select * from avisos where erro is not null and enviado_em > now() - interval '2 days' and modelo <> all($1)", [DO_DIA])) await avisar(a.chave, a.celular, a.modelo, a.valores);
+    if (zapLigado()) for (const a of await q("select * from avisos where erro is not null and enviado_em > now() - interval '2 days' and modelo <> all($1)", [DO_DIA])) await avisarZap(a.chave, a.celular, a.modelo, a.valores);
     const resumo = await paraResolver();
     const [dono] = await q("select nome, celular from usuarios where papel='gestor' order by id limit 1");
     if (resumo && dono) await avisar(`resumo-${dia}`, dono.celular, 'resumo_do_dia', [dono.nome.split(' ')[0], resumo]);
@@ -803,6 +855,7 @@ export function criarApp(db) {
   app.post('/api/cobrancas/:id/informar', logado, async (req, res) => {
     const c = await cobranca(req);
     await q("update cobrancas set informada_em=now(), nao_caiu_em=null where id=$1 and situacao='aberta'", [c.id]);
+    if (c.situacao === 'aberta' && !c.informada_em && req.eu.papel === 'inquilino') avisarDono(`pagou-${c.id}-${esteMinuto()}`, 'disse_que_pagou');
     res.json({ ok: true });
   });
   // Comprovante é opcional. Se o dono não achou o dinheiro, mandar o comprovante também avisa de novo que pagou.
@@ -818,6 +871,7 @@ export function criarApp(db) {
       await fn('update cobrancas set comprovante_id=$2, informada_em=coalesce(informada_em, now()), nao_caiu_em=null where id=$1', [c.id, id]);
       await fn('delete from arquivos where id=$1', [antes.comprovante_id]);
     });
+    if (c.nao_caiu_em) avisarDono(`pagou-${c.id}-${esteMinuto()}`, 'disse_que_pagou');
     res.json({ ok: true });
   });
   // a pessoa avisou que pagou, mas o dinheiro não chegou: a conta volta a esperar pagamento
@@ -965,7 +1019,9 @@ export function criarApp(db) {
     const assunto = texto(req.body.assunto, 60);
     exige(assunto, 'Escolha o tipo de problema.');
     exige(texto(req.body.descricao).length >= 3, 'Escreva o que está acontecendo, para o dono entender.');
-    res.json((await q('insert into reclamacoes (locacao_id, assunto, descricao) values ($1,$2,$3) returning id', [l.id, assunto, texto(req.body.descricao, 1000)]))[0]);
+    const [r] = await q('insert into reclamacoes (locacao_id, assunto, descricao) values ($1,$2,$3) returning id', [l.id, assunto, texto(req.body.descricao, 1000)]);
+    avisarDono(`problema-${r.id}`, 'problema_novo');
+    res.json(r);
   });
   app.put('/api/reclamacoes/:id/foto', ...corpoArquivo, async (req, res) => {
     temArquivo(req);
@@ -990,7 +1046,7 @@ export function criarApp(db) {
     });
     if (nova) {
       const [l] = await q(`${SQL_LOCACAO} where l.id=$1`, [antes.locacao_id]);
-      if (zapLigado()) await avisar(`resposta-${antes.id}-${Date.now()}`, l.celular, 'problema_respondido', [l.inquilino.split(' ')[0], antes.assunto]);
+      await avisar(`resposta-${antes.id}-${Date.now()}`, l.celular, 'problema_respondido', [l.inquilino.split(' ')[0], antes.assunto]);
     }
     res.json({ ok: true });
   });

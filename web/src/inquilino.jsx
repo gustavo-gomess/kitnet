@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { avisoCurto, diaDoVencimento, vencimentoDoMes } from '../../server/calculos.js';
 import { api, cpfBR, maisNovaPrimeiro, dataBR, hoje, prepararArquivo, reais, zap } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, FotosVistoria, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
+import { AvisosNoCelular, Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, FotosVistoria, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
 
 const DOC = {
   frente: ['Foto da frente do RG ou CNH', 'Coloque o documento na mesa, em um lugar claro. É o lado da sua foto.'],
@@ -26,7 +26,7 @@ export function Inicio({ eu, dono }) {
   return <Tela titulo={`Olá, ${eu.nome.split(' ')[0]}`}>
     {!vistas.length && <p>Você ainda não tem aluguel.</p>}
     {vistas.map((l) => <Situacao key={l.id} l={l} recarregar={recarregar} />)}
-    {vistas.length > 0 && <Falar dono={dono} />}
+    {vistas.length > 0 && <><Falar dono={dono} /><AvisosNoCelular para="É de graça. O app avisa quando uma conta vai vencer e quando o dono responder." /></>}
     <a className="botao claro" href="#/ver">{atuais.some((l) => l.situacao === 'ativa') ? 'Alugar outra kitnet ou box' : 'Ver kitnets e boxes'}</a>
   </Tela>;
 }
