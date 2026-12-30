@@ -9,7 +9,7 @@ import { codigoPix } from './pix.js';
 import * as asaas from './asaas.js';
 import { rotasAdmin } from './admin.js';
 import { MODELOS_ZAP, enviarZap, zapLigado } from './whatsapp.js';
-import { MODELOS, preencher, contratoPDF, relatorioPDF, evolucaoPDF } from './contrato.js';
+import { MODELOS, preencher, contratoPDF, reciboPDF, relatorioPDF, evolucaoPDF } from './contrato.js';
 
 const scryptP = promisify(scrypt);
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -671,6 +671,15 @@ export function criarApp(db) {
     if (!a.pix_chave) return res.json(base);
     const pix = codigoPix({ chave: a.pix_chave, nome: a.nome, cidade: a.cidade, centavos: calc.valorHoje(c), id: `COB${c.id}` });
     res.json({ ...base, pix, qr: await QRCode.toDataURL(pix, { width: 480, margin: 2 }) });
+  });
+  app.get('/api/cobrancas/:id/recibo', logado, async (req, res) => {
+    const c = await cobranca(req);
+    exige(c.situacao === 'paga', 'O recibo aparece depois que o dono confirma o pagamento.', 409);
+    const ajustes = await lerAjustes();
+    exige(ajustes.nome, 'Falta o nome do dono no app. Sem ele, o recibo não pode ser feito.', 409);
+    const [l] = await q(`${SQL_LOCACAO} where l.id = $1`, [c.locacao_id]);
+    const [falta] = await q("select descricao, vencimento from cobrancas where origem_id = $1 and situacao <> 'cancelada'", [c.id]);
+    res.attachment(`recibo-${c.id}-${c.paga_em}.pdf`).send(await reciboPDF({ c, falta, ajustes, inquilino: l.inquilino, cpf: l.cpf, unidade: l.unidade, endereco: l.unidade_endereco }));
   });
   app.post('/api/cobrancas/:id/informar', logado, async (req, res) => {
     const c = await cobranca(req);

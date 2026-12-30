@@ -2,7 +2,7 @@ import { dias, mesesDeAluguel, somaDias, somaMeses } from '../../server/calculos
 import { useEffect, useState } from 'react';
 import { valorHoje } from '../../server/calculos.js';
 import { api, centavos, maisNovaPrimeiro, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Renovacoes, Tela, esquecer, trocarPor, useAcao, useDados, usePergunta, useRascunho, voltarPara } from './ui.jsx';
+import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Recibo, Renovacoes, Tela, esquecer, trocarPor, useAcao, useDados, usePergunta, useRascunho, voltarPara } from './ui.jsx';
 import { CampoSenha } from './publico.jsx';
 
 const Valor = (p) => <Campo inputMode="decimal" {...p} />;
@@ -246,7 +246,7 @@ function Ativa({ l, feito }) {
     {l.situacao === 'ativa' && <Renovar l={l} feito={feito} />}
     {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}<Renovacoes l={l} />
     <h2>Para receber</h2>{abertas.length ? abertas.map((c) => <div key={c.id} className="cartao"><p>{c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p>{c.informada_em && <DisseQuePagou />}<Receber c={c} feito={feito} />{c.informada_em && <NaoCaiu c={c} feito={feito} />}</div>) : <p>Nada em aberto.</p>}
-    {pagas.length > 0 && <details><summary>Já recebidos ({pagas.length})</summary><ul className="lista">{pagas.map((c) => <li key={c.id} className="recebido"><span>{c.descricao}<small>{dataBR(c.paga_em)}, {c.forma}{c.valor_pago_centavos !== c.valor_centavos && `. A conta era de ${reais(c.valor_centavos)}`}</small></span><b>{reais(c.valor_pago_centavos)}</b>{podeDesfazer(c) && <Desfazer c={c} feito={feito} />}</li>)}</ul></details>}
+    {pagas.length > 0 && <details><summary>Já recebidos ({pagas.length})</summary><ul className="lista">{pagas.map((c) => <li key={c.id} className="recebido"><span>{c.descricao}<small>{dataBR(c.paga_em)}, {c.forma}{c.valor_pago_centavos !== c.valor_centavos && `. A conta era de ${reais(c.valor_centavos)}`}</small></span><b>{reais(c.valor_pago_centavos)}</b><Recibo c={c} />{podeDesfazer(c) && <Desfazer c={c} feito={feito} />}</li>)}</ul></details>}
     {l.situacao === 'ativa' && <Saida l={l} feito={feito} />}</>;
 }
 

@@ -3,6 +3,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirBanco } from '../server/db.js';
 import { criarApp } from '../server/app.js';
+import { textoRecibo } from '../server/contrato.js';
 import { basico } from '../server/dados-exemplo.js';
 import { avisarTrintaDias, hoje, somaDias, somaMeses } from '../server/calculos.js';
 
@@ -121,4 +122,27 @@ test('sair depois do prazo: a kitnet precisa avisar 30 dias antes, o box não', 
   assert.equal((await ver())[0], false);
   await db.q("update unidades set tipo = 'kitnet' where id = 1");
   await db.q('update locacoes set meses = 6 where id = 1');
+});
+
+test('recibo: só de conta paga, com multa, diferença e caução explicados', async () => {
+  const { cobrancas } = await locacao(1);
+  const paga = cobrancas.find((c) => c.tipo === 'aluguel' && c.situacao === 'paga'), aberta = cobrancas.find((c) => c.situacao === 'aberta');
+  for (const p of [gestor, maria]) {
+    const r = await p('GET', `/cobrancas/${paga.id}/recibo`);
+    assert.deepEqual([r.status, r.t.subarray(0, 5).toString()], [200, '%PDF-']);
+  }
+  assert.equal((await ninguem('GET', `/cobrancas/${paga.id}/recibo`)).status, 401);
+  assert.equal((await beto('GET', `/cobrancas/${paga.id}/recibo`)).status, 404, 'recibo dos outros');
+  assert.equal((await maria('GET', `/cobrancas/${aberta.id}/recibo`)).status, 409, 'ainda não foi paga');
+
+  const c = { id: 7, tipo: 'aluguel', descricao: 'Aluguel de 10/01 a 10/02', periodo_inicio: '2026-01-10', periodo_fim: '2026-02-10', vencimento: '2026-02-10', valor_centavos: 80000, situacao: 'paga', paga_em: '2026-02-13', valor_pago_centavos: 81680, forma: 'Pix' };
+  const texto = (x = {}, falta) => { const r = textoRecibo({ c: { ...c, ...x }, falta, ajustes: { nome: 'Carlos Exemplo', documento: '123.456.789-09' }, inquilino: 'Maria Exemplo', cpf: '11144477735', unidade: 'Kitnet 1', endereco: 'Rua Inventada, 100' }); return [r.titulo, ...r.linhas.map((l) => l.join(': ')), `Total: ${r.total}`, ...r.notas].join('\n'); };
+  const t = texto();
+  for (const x of ['Carlos Exemplo, CPF/CNPJ 123.456.789-09', 'Maria Exemplo, CPF 111.444.777-35', 'Kitnet 1, em Rua Inventada, 100', '10/01/2026 a 10/02/2026', 'Valor da conta: R$ 800,00', 'pagamento: R$ 16,80', 'Total cobrado: R$ 816,80', 'Dia do pagamento: 13/02/2026', 'Forma: Pix', 'Total: R$ 816,80']) assert.ok(t.includes(x), x);
+  assert.doesNotMatch(t, /parcial|a mais|caução/);
+  assert.doesNotMatch(texto({ paga_em: '2026-02-10', valor_pago_centavos: 80000 }), /Multa/, 'pago em dia');
+  assert.match(texto({ valor_pago_centavos: 80000 }, { descricao: 'Falta de: Aluguel', vencimento: '2026-02-18' }), /faltaram R\$ 16,80\. .*18\/02\/2026/);
+  assert.match(texto({ valor_pago_centavos: 82000 }), /R\$ 3,20 a mais/);
+  assert.match(texto({ tipo: 'caucao', descricao: 'Caução' }), /^Recibo de caução[^]*não é aluguel/);
+  assert.match(texto({ forma: 'pago antes do app' }), /antes do uso do app/);
 });

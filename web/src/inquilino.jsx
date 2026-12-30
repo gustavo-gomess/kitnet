@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, cpfBR, maisNovaPrimeiro, dataBR, hoje, prepararArquivo, reais, zap } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Renovacoes, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
+import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Recibo, Renovacoes, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
 
 const DOC = {
   frente: ['Foto da frente do RG ou CNH', 'Coloque o documento na mesa, em um lugar claro. É o lado da sua foto.'],
@@ -262,7 +262,7 @@ export function Pagamentos({ id }) {
     {esperando.length > 0 && <><h2>Esperando o dono confirmar</h2>{esperando.map((c) => <Conta key={c.id} c={c} l={l} />)}</>}
     <Proximas contas={depois} l={l} />
     {l.leituras[0] && !l.leituras[0].inicial && l.leituras[0].usado <= l.leituras[0].cota && <p className="caixa">Luz de {dataBR(l.leituras[1]?.data ?? l.inicio)} a {dataBR(l.leituras[0].data)}: você usou {l.leituras[0].usado} kWh e o aluguel inclui {l.leituras[0].cota}. Não passou, então não tem conta a mais.</p>}
-    <h2>Já pagos</h2>{pagas.length ? <ul className="lista">{pagas.map((c) => <li key={c.id}><span>{c.forma === 'descontado do caução' ? 'Caução usado na conta da saída' : c.descricao}<small>{c.forma === 'descontado do caução' ? 'Em' : 'Pago em'} {dataBR(c.paga_em)}{c.valor_pago_centavos !== c.valor_centavos && `. A conta era de ${reais(c.valor_centavos)}`}</small></span><b>{reais(c.valor_pago_centavos)}</b></li>)}</ul> : <p>Nenhum pagamento ainda.</p>}
+    <h2>Já pagos</h2>{pagas.length ? <ul className="lista">{pagas.map((c) => <li key={c.id} className="recebido"><span>{c.forma === 'descontado do caução' ? 'Caução usado na conta da saída' : c.descricao}<small>{c.forma === 'descontado do caução' ? 'Em' : 'Pago em'} {dataBR(c.paga_em)}{c.valor_pago_centavos !== c.valor_centavos && `. A conta era de ${reais(c.valor_centavos)}`}</small></span><b>{reais(c.valor_pago_centavos)}</b><Recibo c={c} /></li>)}</ul> : <p>Nenhum pagamento ainda.</p>}
   </Tela>;
 }
 

@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { reais, dataBR, somaMeses, dias, hoje } from './calculos.js';
+import { reais, dataBR, somaMeses, dias, hoje, valorHoje } from './calculos.js';
 
 export const MODELOS = {
   kitnet: `CONTRATO DE LOCAÇÃO DE KITNET
@@ -104,6 +104,7 @@ Data: {{hoje}}
 };
 
 const reaisKwh = (p) => `R$ ${String(p).replace('.', ',')}`;
+const documentoBR = (c) => (c ? `, CPF ${cpfBR(c)}` : '');
 const cpfBR = (c) => c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
 
 export function preencher(modelo, { ajustes, usuario, unidade, locacao, outros }) {
@@ -166,6 +167,47 @@ export const relatorioPDF = ({ dono, titulo, linhas, total, caucoes }) => pdf((d
     d.moveDown().font('Helvetica-Bold').fontSize(11).text('Cauções recebidos (não são receita, ficam guardados)', 40).moveDown(0.5);
     for (const l of caucoes) linha([dataBR(l.paga_em), l.nome, l.unidade, l.descricao, reais(l.valor)]);
   }
+}, { margin: 40 });
+
+// O que vai no recibo de uma conta paga. "falta" é a outra conta, criada com a diferença, se houver.
+export function textoRecibo({ c, falta, ajustes, inquilino, cpf, unidade, endereco }) {
+  const devido = valorHoje({ ...c, situacao: 'aberta' }, c.paga_em), pago = c.valor_pago_centavos;
+  const antes = c.forma === 'pago antes do app';
+  const linhas = [
+    ['Quem recebeu', `${ajustes.nome}${ajustes.documento && `, CPF/CNPJ ${ajustes.documento}`}`],
+    ['Quem pagou', inquilino + documentoBR(cpf)],
+    ['Unidade', endereco ? `${unidade}, em ${endereco}` : unidade],
+    ['O que foi pago', c.descricao],
+    c.periodo_inicio && ['Período', `${dataBR(c.periodo_inicio)} a ${dataBR(c.periodo_fim)}`],
+    ['Vencimento', dataBR(c.vencimento)],
+    ['Valor da conta', reais(c.valor_centavos)],
+    devido > c.valor_centavos && ['Multa e juros até o dia do pagamento', reais(devido - c.valor_centavos)],
+    devido > c.valor_centavos && ['Total cobrado', reais(devido)],
+    ['Dia do pagamento', dataBR(c.paga_em)],
+    c.forma && ['Forma', c.forma],
+  ].filter(Boolean);
+  const notas = [
+    pago < devido && `Pagamento parcial: faltaram ${reais(devido - pago)}.${falta ? ` A diferença virou outra conta, "${falta.descricao}", com vencimento em ${dataBR(falta.vencimento)}.` : ''}`,
+    pago > devido && `Foram pagos ${reais(pago - devido)} a mais do que o cobrado.`,
+    c.tipo === 'caucao' && 'Este valor é caução. Ele não é aluguel: fica guardado e entra na conta da saída.',
+    c.forma === 'descontado do caução' && 'Este valor saiu do caução que estava guardado e do que havia para devolver na conta da saída. Não houve outro pagamento.',
+    antes && 'Este pagamento foi feito antes do uso do app. O dia mostrado é o do vencimento.',
+  ].filter(Boolean);
+  return { titulo: c.tipo === 'caucao' ? 'Recibo de caução' : 'Recibo de pagamento', linhas, total: reais(pago), notas };
+}
+export const reciboPDF = (dados) => pdf((d) => {
+  const { titulo, linhas, total, notas } = textoRecibo(dados);
+  const linha = tabela(d, [190, 321], []);
+  d.font('Helvetica-Bold').fontSize(15).text(titulo, 40).moveDown(0.2);
+  d.font('Helvetica').fontSize(10).text(`Número ${dados.c.id}`).moveDown();
+  for (const l of linhas) linha(l);
+  linha(['Total pago', total], true);
+  d.moveDown().font('Helvetica').fontSize(10);
+  for (const n of notas) d.text(n, 40, d.y, { width: 515 }).moveDown(0.5);
+  d.text(`Feito pelo app em ${dataBR(hoje())}, com o pagamento já confirmado.`, 40, d.y, { width: 515 }).moveDown(4);
+  const y = d.y;
+  d.moveTo(40, y).lineTo(280, y).lineWidth(0.6).stroke('#000000');
+  d.text(`Assinatura de ${dados.ajustes.nome} (se quiser assinar no papel)`, 40, y + 6, { width: 300 });
 }, { margin: 40 });
 
 export const mesBR = (m) => m.split('-').reverse().join('/');
