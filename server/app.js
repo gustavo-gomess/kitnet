@@ -449,7 +449,21 @@ export function criarApp(db) {
     exige(typeof req.body.quer === 'boolean', 'Escolha se quer continuar.');
     await tx(async (fn) => {
       await fn('update locacoes set quer_renovar=$2 where id=$1', [l.id, req.body.quer ? 'sim' : 'nao']);
-      if (!req.body.quer) await cancelarRenovacao(fn, l.id);
+      if (req.body.quer) await fn('update locacoes set aviso_saida_em=null, saida_em=null where id=$1', [l.id]); // quem quer continuar não vai mais sair
+      else await cancelarRenovacao(fn, l.id);
+    });
+    res.json({ ok: true });
+  });
+  // A pessoa avisa o dia em que vai sair, muda o dia ou desiste (data vazia). Quem termina o aluguel é o gestor.
+  app.put('/api/locacoes/:id/aviso-saida', logado, async (req, res) => {
+    const l = await locacao(req, ['ativa']);
+    exige(req.eu.papel === 'inquilino', 'Só o inquilino avisa a própria saída.', 403);
+    const { data } = req.body, dia = calc.hoje();
+    exige(data === null || (calc.dataValida(data) && data >= dia && data >= l.inicio && data <= calc.somaMeses(dia, 12)), 'Confira o dia. Ele precisa ser de hoje em diante, em até 1 ano.');
+    await tx(async (fn) => {
+      const ok = await fn("update locacoes set aviso_saida_em=$2, saida_em=$3, quer_renovar=$4 where id=$1 and situacao='ativa' returning id", [l.id, data && dia, data, data && 'nao']);
+      exige(ok.length, 'Este aluguel já terminou. Atualize a tela.', 409);
+      if (data) await cancelarRenovacao(fn, l.id);
     });
     res.json({ ok: true });
   });
@@ -534,7 +548,7 @@ export function criarApp(db) {
     await tx(async (fn) => {
       const ok = await fn("update renovacoes set situacao='ativa' where id=$1 and situacao='conferir' returning id", [r.id]);
       exige(ok.length, 'Essa etapa já passou. Atualize a tela.', 409);
-      await fn('update locacoes set valor_antes=valor_centavos, meses_antes=$2, meses=$3, valor_centavos=$4, multa_centavos=$5, quer_renovar=null where id=$1', [l.id, r.desde, r.desde + r.meses, r.valor_centavos, r.multa_centavos]);
+      await fn('update locacoes set valor_antes=valor_centavos, meses_antes=$2, meses=$3, valor_centavos=$4, multa_centavos=$5, quer_renovar=null, aviso_saida_em=null, saida_em=null where id=$1', [l.id, r.desde, r.desde + r.meses, r.valor_centavos, r.multa_centavos]);
       for (const c of mudar) await fn("update cobrancas set valor_centavos=$2 where id=$1 and situacao='aberta'", [c.id, r.valor_centavos]);
     });
     await gerarCobrancas();
@@ -920,7 +934,8 @@ export function criarApp(db) {
       recebido, automatico: asaas.asaasLigado(), zap: zapLigado(), cobrancas: abertas,
       atrasado: abertas.filter((c) => c.faltam < 0).reduce((t, c) => t + c.valor_hoje, 0),
       pedidos: await q(`${SQL_LOCACAO} where l.situacao in ('analise','assinar','conferir') order by l.id`),
-      renovar: (await terminando(PERTO_DO_FIM)).map((l) => ({ id: l.id, inquilino: l.inquilino, unidade: l.unidade, fim: l.fim, quer_renovar: l.quer_renovar, renovacao: l.renovacao })),
+      renovar: (await terminando(PERTO_DO_FIM)).filter((l) => l.renovacao || !l.saida_em).map((l) => ({ id: l.id, inquilino: l.inquilino, unidade: l.unidade, fim: l.fim, quer_renovar: l.quer_renovar, renovacao: l.renovacao })),
+      saidas: (await q(`${SQL_LOCACAO} where l.situacao='ativa' and l.saida_em is not null order by l.saida_em, l.id`)).map((l) => ({ id: l.id, inquilino: l.inquilino, unidade: l.unidade, saida_em: l.saida_em, aviso_saida_em: l.aviso_saida_em })),
       devolver: await q(`${SQL_LOCACAO} where l.situacao='encerrada' and l.saldo_saida_centavos > 0 and l.devolvido_em is null order by l.id`),
       luz: (await locacoesComLuz()).filter((x) => x.ler).length,
       reclamacoes: await comRespostas(await q("select r.*, p.nome, p.celular, u.nome as unidade from reclamacoes r join locacoes l on l.id=r.locacao_id join usuarios p on p.id=l.inquilino_id join unidades u on u.id=l.unidade_id order by (r.situacao='resolvida'), r.id desc limit 100")),
@@ -1048,6 +1063,7 @@ export function criarApp(db) {
       const mes = calc.somaMeses(`${dia.slice(0, 7)}-01`, i).slice(0, 7);
       const p = { mes, contrato: 0, se_renovar: 0 };
       for (const l of ativas) for (const m of calc.mesesDeAluguel(l.inicio, `${mes}-31`).filter((x) => x.vencimento.startsWith(mes))) {
+        if (l.saida_em && m.de >= l.saida_em) continue; // avisou que sai antes de esse mês começar
         if (m.vencimento <= calc.somaMeses(l.inicio, l.meses)) p.contrato += calc.valorNoMes(l, m.de);
         else if (l.quer_renovar !== 'nao') p.se_renovar += calc.valorNoMes(l, m.de);
       }

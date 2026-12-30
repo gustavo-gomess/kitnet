@@ -108,7 +108,7 @@ const FUNCIONA = [
   ['Pagamentos', 'Pix com o valor certo, multa e juros por atraso, e você confirma o que recebeu.'],
   ['Luz', 'Você anota o medidor, e o app cobra só o que passar da cota.'],
   ['Problemas', 'A pessoa avisa com foto, e você responde.'],
-  ['Renovação e saída', 'Contrato novo, multa proporcional e a conta do caução.'],
+  ['Renovação e saída', 'Contrato novo, aviso do dia da saída, multa proporcional e a conta do caução.'],
   ['Gestão', 'Gráficos, quem está atrasado, contratos no fim e o relatório da contadora.'],
 ];
 // Sem preço aqui: o valor de cada item é combinado fora do app.

@@ -181,3 +181,6 @@ create table if not exists fotos_unidade (
   unidade_id int not null references unidades(id) on delete cascade,
   arquivo_id text not null unique references arquivos(id) on delete cascade
 );
+-- A pessoa avisou o dia em que vai sair. O aluguel só termina quando o gestor encerra.
+alter table locacoes add column if not exists aviso_saida_em date;
+alter table locacoes add column if not exists saida_em date;

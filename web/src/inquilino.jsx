@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { avisoCurto } from '../../server/calculos.js';
 import { api, cpfBR, maisNovaPrimeiro, dataBR, hoje, prepararArquivo, reais, zap } from './api.js';
 import { Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
 
@@ -69,14 +70,15 @@ const AvisarAntes = () => <p>Para sair, <b>avise o dono por escrito 30 dias ante
 function Renovacao({ l, recarregar }) {
   const responder = async (quer) => { await api(`/locacoes/${l.id}/quer-renovar`, { metodo: 'PUT', corpo: { quer } }); await recarregar(); };
   const r = l.renovacao;
-  const sair = <Confirmar tipo="link" botao="Não quero continuar" pergunta={l.fim < hoje() ? 'Você quer sair?' : 'Você quer sair no fim do contrato?'} sim="Sim, vou sair" acao={() => responder(false)}><p>O dono vai saber que você quer sair. Combine o dia com ele. Se mudar de ideia, é só responder de novo aqui.</p>{l.avisar_30 && <AvisarAntes />}</Confirmar>;
+  const sair = <Confirmar tipo="link" botao="Não quero continuar" pergunta={l.fim < hoje() ? 'Você quer sair?' : 'Você quer sair no fim do contrato?'} sim="Sim, vou sair" acao={() => responder(false)}><p>O dono vai saber que você quer sair. Depois, você escolhe o dia aqui no app. Se mudar de ideia, é só responder de novo aqui.</p>{l.avisar_30 && <AvisarAntes />}</Confirmar>;
   if (r?.situacao === 'assinar') return <div className="caixa"><p><b>Seu contrato novo está pronto</b></p><p>De {dataBR(r.inicio)} até {dataBR(r.fim)}, por <b>{reais(r.valor_centavos)}</b> por mês.{r.valor_centavos !== l.valor_atual && ` Hoje você paga ${reais(l.valor_atual)}.`}</p>{r.motivo && <p>O dono pediu para assinar de novo: {r.motivo}</p>}<Botao onClick={() => avancar(`#/renovar/${l.id}`)}>Ler e assinar</Botao>{sair}</div>;
   if (r) return <p className="caixa">Você já enviou o contrato novo, de {dataBR(r.inicio)} até {dataBR(r.fim)}, por {reais(r.valor_centavos)} por mês. Agora é só esperar o dono conferir.</p>;
+  if (l.saida_em) return <div className="caixa"><p><b>Você avisou que vai sair em {dataBR(l.saida_em)}</b></p><p>O dono já sabe. O último aluguel é só pelos dias que você usar.</p><a className="botao link" href={`#/meucontrato/${l.id}`}>Ver ou mudar</a></div>;
   if (l.renovado_de) return <p className="caixa">Contrato renovado até {dataBR(l.fim)}.{l.valor_atual !== l.valor_centavos && ` A partir de ${dataBR(l.renovado_de)}, o aluguel é de ${reais(l.valor_centavos)} por mês.`}</p>;
   if (!l.terminando) return null;
   const prazo = <p>{l.fim < hoje() ? 'Seu contrato terminou' : 'Seu contrato termina'} em <b>{dataBR(l.fim)}</b>.{l.fim < hoje() && ' Enquanto você e o dono não resolvem, as contas continuam no mesmo valor.'}</p>;
   if (l.quer_renovar === 'sim') return <div className="caixa">{prazo}<p>Você disse que quer continuar. O dono vai mandar o contrato novo por aqui.</p>{sair}</div>;
-  if (l.quer_renovar === 'nao') return <div className="caixa">{prazo}<p>Você disse que vai sair. Combine o dia com o dono. O último aluguel é só pelos dias que você usar.{l.fim >= hoje() && l.multa_centavos > 0 && ` Se sair antes de ${dataBR(l.fim)}, tem multa.`}</p>{l.avisar_30 && <AvisarAntes />}<Quero responder={responder} tipo="link">Mudei de ideia, quero continuar</Quero></div>;
+  if (l.quer_renovar === 'nao') return <div className="caixa">{prazo}<p>Você disse que vai sair. Agora avise o dia. O último aluguel é só pelos dias que você usar.{l.fim >= hoje() && l.multa_centavos > 0 && ` Se sair antes de ${dataBR(l.fim)}, tem multa.`}</p>{l.avisar_30 && <AvisarAntes />}<a className="botao" href={`#/sair/${l.id}`}>Avisar o dia da saída</a><Quero responder={responder} tipo="link">Mudei de ideia, quero continuar</Quero></div>;
   return <div className="caixa atencao">{prazo}<p>Quer continuar {l.tipo === 'box' ? 'usando' : 'morando'} aqui ({l.unidade})? O dono manda o contrato novo, e você só assina se concordar.</p><Quero responder={responder}>Quero continuar</Quero>{sair}</div>;
 }
 function Quero({ responder, tipo, children }) {
@@ -296,11 +298,42 @@ export function MeuContrato({ id, dono }) {
     {l.contrato_texto && <a className="botao claro" href={`#/lercontrato/${id}`}>Ler o contrato</a>}
     {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}
     <Renovacoes l={l} />
-    {l.situacao === 'ativa' && <><h2>Quer sair?</h2>
+    {l.situacao === 'ativa' && l.saida_em && <><h2>Sua saída</h2>
+      <p className="bom">Em {dataBR(l.aviso_saida_em)}, você avisou que vai sair em {dataBR(l.saida_em)}.</p>
+      {avisoCurto(l, l.saida_em, l.aviso_saida_em) && <div className="caixa atencao"><p>São menos de 30 dias entre o aviso e a saída.</p><AvisarAntes /></div>}
+      <p>As contas continuam até o dono encerrar o aluguel. Combine com ele a entrega da chave.</p>
+      <a className="botao claro" href={`#/sair/${id}`}>Mudar o dia ou ver a conta</a>
+      <Confirmar tipo="link" botao="Não vou mais sair" pergunta="Quer continuar no aluguel?" sim="Sim, não vou mais sair" acao={async () => { await api(`/locacoes/${id}/aviso-saida`, { metodo: 'PUT', corpo: { data: null } }); await r(); }}><p>O aviso é apagado, e o dono vê que você não vai mais sair.</p></Confirmar>
+      <Falar dono={dono} msg={`Oi! Quero conversar sobre a minha saída (${l.unidade}).`} /></>}
+    {l.situacao === 'ativa' && !l.saida_em && <><h2>Quer sair?</h2>
       <p>{l.saida_hoje > 0 ? <>Se você sair hoje, a multa é de <b>{reais(l.saida_hoje)}</b>. Ela diminui a cada dia.</> : l.fim > hoje() ? 'Você pode sair antes do fim do contrato sem multa.' : `Seu prazo ${l.fim < hoje() ? 'já terminou' : 'termina hoje'}. Não tem multa do contrato.`}</p>
       {l.avisar_30 ? <div className="caixa atencao"><AvisarAntes /></div>
         : <p>{l.saida_hoje > 0 && l.caucao_centavos > 0 && 'A multa pode ser descontada do seu caução. '}{l.tipo === 'box' ? 'Combine o dia com o dono antes de sair.' : 'Avise o dono antes de sair.'}</p>}
+      <a className="botao" href={`#/sair/${id}`}>Avisar o dia da saída</a>
       <Falar dono={dono} msg={`Oi! Quero conversar sobre a minha saída (${l.unidade}).`} /></>}
+  </Tela>;
+}
+
+// Escolhe o dia, vê a conta daquele dia e confirma. O aluguel só termina quando o dono encerra.
+export function AvisarSaida({ id }) {
+  const [l, r, erro] = useLocacao(id);
+  const [escolhido, setDia] = useState();
+  const [pronto, setPronto] = useState(false);
+  const dia = escolhido ?? l?.saida_em ?? '';
+  const vale = dia >= hoje(); // vazio também não vale
+  const [conta, contar, erroConta] = useDados(vale ? `/locacoes/${id}/saida?data=${dia}` : `/locacoes/${id}`);
+  if (!l) return <Tela titulo="Avisar a saída" voltar="#/"><Carregando erro={erro} tentar={r} /></Tela>;
+  if (l.situacao !== 'ativa') return <Tela titulo="Avisar a saída" voltar="#/"><p>Este aluguel não está em andamento.</p><a className="botao" href="#/">Ir para o início</a></Tela>;
+  if (pronto) return <Tela titulo="Aviso guardado!" voltar="#/"><p className="bom">O dono já pode ver que você vai sair em {dataBR(dia)}.</p><p>Combine com ele a entrega da chave. Se mudar de ideia, toque em "Meu contrato e como sair".</p><Botao onClick={() => trocarPor('#/')}>Ir para o início</Botao></Tela>;
+  const certa = vale && conta?.saida === dia ? conta : null; // a conta do dia anterior não aparece enquanto a nova não chega
+  return <Tela titulo="Que dia você vai sair?" voltar={`#/meucontrato/${id}`}>
+    <Campo rotulo="Dia da saída" ajuda="O dia em que você entrega a chave." type="date" min={hoje()} value={dia} onChange={(e) => setDia(e.target.value)} />
+    {dia && !vale && <Erro>Esse dia já passou. Escolha de hoje em diante.</Erro>}
+    {vale && !certa && <Carregando erro={erroConta} tentar={contar} />}
+    {certa && <><div className="caixa">{certa.multa > 0 ? <p>Saindo em {dataBR(dia)}, a multa é de <b>{reais(certa.multa)}</b>, porque o contrato vai até {dataBR(l.fim)}.</p> : <p>Saindo em {dataBR(dia)}, <b>não tem multa</b> do contrato.</p>}</div>
+      <details><summary>Ver a conta toda</summary><LinhasDaSaida {...certa} /><p><b>{certa.saldo >= 0 ? 'Para você receber: ' : 'Para você pagar: '}{reais(Math.abs(certa.saldo))}</b></p><p>É uma estimativa. Luz, consertos e pagamentos feitos até lá mudam o valor.</p></details>
+      {avisoCurto(l, dia) && <div className="caixa atencao"><p>Faltam menos de 30 dias para essa saída.</p><AvisarAntes /></div>}
+      <Confirmar tipo="" botao="Avisar o dono" pergunta={`Avisar que você vai sair em ${dataBR(dia)}?`} sim="Sim, avisar" acao={async () => { await api(`/locacoes/${id}/aviso-saida`, { metodo: 'PUT', corpo: { data: dia } }); setPronto(true); }}><p>Você pode mudar o dia ou desistir depois.</p>{l.renovacao && <p>O contrato novo que está esperando assinatura é cancelado.</p>}</Confirmar></>}
   </Tela>;
 }
 

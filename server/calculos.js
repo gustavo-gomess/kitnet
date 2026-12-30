@@ -54,6 +54,8 @@ export function mesesAteRenovar({ inicio, meses }, dia = hoje()) {
 
 // Depois do prazo não há multa, mas a lei pede aviso por escrito 30 dias antes (Lei 8.245, art. 6º). Só na kitnet, que é moradia.
 export const avisarTrintaDias = ({ tipo, inicio, meses }, dia = hoje()) => tipo === 'kitnet' && somaMeses(inicio, meses) < dia;
+// A pessoa marcou a saída para depois do prazo, com menos de 30 dias entre o aviso e a saída. O app só mostra, não cobra.
+export const avisoCurto = (l, saida, aviso = hoje()) => avisarTrintaDias(l, saida) && dias(aviso, saida) < 30;
 
 // Multa por sair antes: proporcional aos dias que faltam (Lei 8.245, art. 4º).
 // Em contrato renovado, vale o prazo novo. A multa nunca passa da cheia.
@@ -105,7 +107,7 @@ export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos =
   const totalCreditos = soma(creditos);
   // Receita nova: só o que sai do caução e do rendimento. O aluguel não usado já entrou como receita quando foi pago.
   const retido = Math.max(0, Math.min(totalDebitos, totalCreditos) - aluguelNaoUsado);
-  return { fim: multa.fim, debitos, creditos, totalDebitos, totalCreditos, retido, saldo: totalCreditos - totalDebitos };
+  return { fim: multa.fim, multa: semMulta ? 0 : multa.valor, debitos, creditos, totalDebitos, totalCreditos, retido, saldo: totalCreditos - totalDebitos };
 }
 
 export function cpfValido(cpf) {

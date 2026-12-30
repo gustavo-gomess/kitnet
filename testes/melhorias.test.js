@@ -8,7 +8,7 @@ import { abrirBanco } from '../server/db.js';
 import { criarApp, garantirAdmin } from '../server/app.js';
 import { textoRecibo } from '../server/contrato.js';
 import { basico } from '../server/dados-exemplo.js';
-import { avisarTrintaDias, hoje, somaDias, somaMeses } from '../server/calculos.js';
+import { avisarTrintaDias, avisoCurto, hoje, somaDias, somaMeses } from '../server/calculos.js';
 
 let db, srv, url;
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
@@ -275,4 +275,39 @@ test('fotos da unidade: até 6, a principal primeiro, e apagar remove o arquivo'
   for (const f of (await fotos())[1]) assert.equal((await apagar(f)).status, 200);
   assert.deepEqual(await fotos(), [null, []]);
   for (const f of [...seis, nova]) assert.equal(await existe(f), 0);
+});
+
+test('avisar a saída: o inquilino escolhe o dia, pode desistir, e nada termina sozinho', async () => {
+  const avisar = (data, p = maria) => p('PUT', '/locacoes/1/aviso-saida', { data });
+  const ver = async () => { const l = await locacao(1, maria); return [l.situacao, l.aviso_saida_em, l.saida_em, l.quer_renovar]; };
+  const dia = somaDias(hoje(), 20);
+  assert.deepEqual([(await avisar(dia, ninguem)).status, (await avisar(dia, beto)).status, (await avisar(dia, gestor)).status], [401, 404, 403]);
+  for (const d of [somaDias(hoje(), -1), somaDias(hoje(), 400), '2027-02-30', '', undefined, 5]) assert.equal((await avisar(d)).status, 400, String(d));
+  assert.deepEqual(await ver(), ['ativa', null, null, null]);
+
+  await gestor('POST', '/locacoes/1/renovar', { meses: 6, valor_centavos: 80000, multa_centavos: 80000 });
+  const proximos = async () => (await gestor('GET', '/evolucao')).j.proximos.reduce((t, m) => t + m.contrato + m.se_renovar, 0);
+  const antes = await proximos();
+  assert.equal((await avisar(dia)).status, 200);
+  assert.deepEqual(await ver(), ['ativa', hoje(), dia, 'nao']);
+  assert.equal((await locacao(1)).renovacao, null, 'a renovação aberta é cancelada');
+  assert.ok(await proximos() < antes, 'os meses depois da saída não são esperados');
+  const painel = (await gestor('GET', '/painel')).j;
+  assert.deepEqual(painel.saidas, [{ id: 1, inquilino: 'Maria Exemplo', unidade: 'Kitnet 1', saida_em: dia, aviso_saida_em: hoje() }]);
+  assert.ok(!painel.renovar.some((l) => l.id === 1));
+  const conta = (await maria('GET', `/locacoes/1/saida?data=${dia}`)).j;
+  assert.ok(conta.multa > 0 && conta.multa === conta.debitos.find((d) => /Multa/.test(d.texto)).valor);
+
+  assert.equal((await avisar(hoje())).status, 200, 'pode mudar, até para hoje');
+  assert.equal((await avisar(null)).status, 200);
+  assert.deepEqual(await ver(), ['ativa', null, null, null]);
+  await avisar(dia);
+  await maria('PUT', '/locacoes/1/quer-renovar', { quer: true });
+  assert.deepEqual(await ver(), ['ativa', null, null, 'sim'], 'quem quer continuar não vai mais sair');
+  await db.q('update locacoes set quer_renovar = null where id = 1');
+
+  const l = { tipo: 'kitnet', inicio: '2026-01-10', meses: 6 };
+  assert.equal(avisoCurto(l, '2026-07-10', '2026-07-01'), false, 'até o fim do prazo');
+  assert.deepEqual(['2026-07-11', '2026-07-10'].map((a) => avisoCurto(l, '2026-08-09', a)), [true, false], '29 e 30 dias');
+  assert.equal(avisoCurto({ ...l, tipo: 'box' }, '2026-08-09', '2026-08-01'), false);
 });

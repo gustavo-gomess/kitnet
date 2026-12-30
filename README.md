@@ -14,7 +14,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Se quiser, manda o comprovante depois de avisar que pagou, ou quando o dono não achou o dinheiro
 - Vê por que a luz veio a mais: quanto usou, quanto está incluído e a conta
 - Avisa um problema com foto e acompanha todas as respostas, com o dia de cada uma
-- Vê quanto pagaria se saísse antes do prazo
+- Escolhe o dia em que vai sair, vê a multa daquele dia e avisa o dono. Pode mudar o dia ou desistir
 - Troca a própria senha, no fim da tela de início
 
 **Gestor**
@@ -26,7 +26,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - Lembra o inquilino pelo WhatsApp 5 dias antes do vencimento, com a mensagem pronta
 - Confere o valor recebido com o cobrado no dia do pagamento. Se veio a menos, o app pode cobrar só a diferença
 - Anota o medidor de luz uma vez por mês, e o app cobra só o que passou da cota
-- Faz a conta da saída: multa proporcional, dias usados, consertos e saldo do caução. Dá para simular uma data futura, e o valor a devolver fica guardado depois de encerrar
+- Faz a conta da saída: multa proporcional, dias usados, consertos e saldo do caução. Se a pessoa avisou o dia, a conta já abre com ele. Dá para simular uma data futura, e o valor a devolver fica guardado depois de encerrar
 - Renova o contrato pelo app: 60 dias antes do fim, a pessoa diz se quer continuar. O gestor escolhe prazo e valor, ela assina como no primeiro contrato, e o valor novo vale a partir do novo prazo
 - Marca que já devolveu o caução de quem saiu
 - Baixa o relatório do mês para a contadora em PDF ou planilha
@@ -88,7 +88,8 @@ Um servidor e um banco, só isso. Fotos e contratos ficam no próprio banco, por
 - Na kitnet, o caução é de no máximo 3 aluguéis.
 - Luz: cada unidade pode ter uma cota de kWh por mês incluída. Vale a cota que estava na unidade quando o contrato foi criado; mudar a unidade depois não altera contratos já feitos. O que passar é cobrado à parte, no vencimento do próximo aluguel que ainda não tem conta de luz e que esteja a 5 dias ou mais. Cota não usada não acumula.
 - Gráfico de pagamentos em dia: aluguel e luz, pelo mês em que a conta venceu. O gráfico de recebido usa o dia em que o dinheiro entrou, como o relatório da contadora.
-- Próximos 6 meses: o que vence dentro do prazo do contrato aparece separado do que depende de a pessoa continuar. Quem disse que vai sair não entra na segunda parte.
+- Próximos 6 meses: o que vence dentro do prazo do contrato aparece separado do que depende de a pessoa continuar. Quem disse que vai sair não entra na segunda parte, e quem avisou o dia só entra até ele.
+- O aviso de saída não termina o aluguel: as contas continuam até o gestor encerrar. Mudar o dia conta como um aviso novo, com a data em que foi mudado.
 - Caução não entra como receita. O que for descontado dele na saída entra.
 - Se o pedido não é aprovado, os documentos são apagados. Trocar ou apagar uma foto da unidade apaga o arquivo.
 - Quem já saiu: os documentos só são apagados quando o gestor manda, no aluguel encerrado. O contrato e os pagamentos ficam.
@@ -105,7 +106,7 @@ Ficou fora da primeira entrega, e o app mostra isso ao gestor em Gestão > O que
 
 - Prazo sugerido de 6 meses e multa cheia igual ao caução. O gestor pode mudar em cada contrato.
 - O gestor aprova todo pedido, inclusive de box.
-- Kitnet com o prazo vencido: o app avisa a pessoa que ela precisa avisar o dono por escrito 30 dias antes de sair, ou ele pode cobrar um mês de aluguel (Lei 8.245, art. 6º). O app só informa, não cobra. O advogado precisa conferir esse texto e dizer se uma mensagem de WhatsApp vale como aviso por escrito. No box, a pessoa combina o dia com o dono.
+- Kitnet com o prazo vencido: o app avisa a pessoa que ela precisa avisar o dono por escrito 30 dias antes de sair, ou ele pode cobrar um mês de aluguel (Lei 8.245, art. 6º). O app só informa, não cobra. O advogado precisa conferir esse texto e dizer se uma mensagem de WhatsApp ou o aviso de saída feito no app vale como aviso por escrito. No box, a pessoa combina o dia com o dono.
 - Kitnet pede RG ou CNH e comprovante de renda. Box pede só RG ou CNH.
 - Cada kitnet com cota de luz tem um medidor próprio. Sem ele não dá para saber quem usou o quê.
 - Água não é cobrada à parte.

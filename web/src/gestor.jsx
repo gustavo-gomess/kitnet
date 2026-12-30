@@ -1,4 +1,4 @@
-import { dias, mesesDeAluguel, somaDias, somaMeses } from '../../server/calculos.js';
+import { avisoCurto, dias, mesesDeAluguel, somaDias, somaMeses } from '../../server/calculos.js';
 import { useEffect, useState } from 'react';
 import { valorHoje } from '../../server/calculos.js';
 import { api, centavos, maisNovaPrimeiro, cpfBR, dataBR, foneBR, hoje, prepararArquivo, reais, semCentavos, zap } from './api.js';
@@ -47,13 +47,14 @@ export function Painel({ eu }) {
   const esperando = d.pedidos.filter((p) => p.situacao !== 'assinar');
   const cobrar = d.cobrancas.filter((c) => c.faltam <= 5 || c.informada_em);
   const chamados = d.reclamacoes.filter((r) => r.situacao !== 'resolvida');
-  const nada = !d.luz && !d.renovar.length && !d.devolver.length && !esperando.length && !cobrar.length && !chamados.length;
+  const nada = !d.luz && !d.renovar.length && !d.saidas.length && !d.devolver.length && !esperando.length && !cobrar.length && !chamados.length;
   return <Tela titulo={`Olá, ${eu.nome.split(' ')[0]}`}>
     {aj && !(aj.nome && aj.documento && aj.pix_chave && aj.whatsapp) && <div className="caixa atencao"><b>Falta completar seus dados</b><p>Nome, CPF, WhatsApp e chave Pix são usados no contrato e nos pagamentos.</p><a className="botao" href="#/dados">Completar agora</a></div>}
     <div className="numeros"><div><small>Recebido neste mês</small><b>{reais(d.recebido)}</b></div><div className={d.atrasado ? 'ruim' : ''}><small>Atrasado</small><b>{reais(d.atrasado)}</b></div></div>
     {nada && <p className="bom">Tudo em dia. Nada para resolver agora.</p>}
     {esperando.length > 0 && <><h2>Pedidos para resolver</h2>{esperando.map((p) => <a key={p.id} className="cartao toque" href={`#/locacao/${p.id}`}><b>{p.inquilino}</b><p>{p.unidade}</p><small className="selo aberta">{SITUACAO[p.situacao]}</small></a>)}</>}
     {d.renovar.length > 0 && <><h2>Contratos no fim do prazo</h2>{d.renovar.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>{l.inquilino}</b><p>{l.unidade}. {l.fim < hoje() ? 'Terminou' : 'Termina'} em {dataBR(l.fim)}</p><small className={`selo ${l.renovacao === 'conferir' || (!l.renovacao && l.quer_renovar === 'sim') ? 'aberta' : 'andamento'}`}>{l.renovacao ? { assinar: 'Renovação enviada: esperando a pessoa assinar', conferir: 'Renovação assinada: conferir' }[l.renovacao] : { sim: 'Quer renovar: mandar o contrato', nao: 'Vai sair: combinar o dia' }[l.quer_renovar] ?? 'Ainda não respondeu se quer renovar'}</small></a>)}</>}
+    {d.saidas.length > 0 && <><h2>Vão sair</h2>{d.saidas.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>{l.inquilino}</b><p>{l.unidade}. {l.saida_em < hoje() ? `Avisou que saía em ${dataBR(l.saida_em)}` : l.saida_em === hoje() ? 'Sai hoje' : `Sai em ${dataBR(l.saida_em)}`}</p><small className={`selo ${l.saida_em <= hoje() ? 'aberta' : 'andamento'}`}>{l.saida_em <= hoje() ? 'Fazer a conta e encerrar' : `Avisou em ${dataBR(l.aviso_saida_em)}`}</small></a>)}</>}
     {d.devolver.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>Devolver {reais(l.saldo_saida_centavos)} para {l.inquilino}</b><p>{l.unidade}. Saiu em {dataBR(l.encerrada_em)}. Já devolveu? Toque para marcar.</p></a>)}
     {d.luz > 0 && <a className="cartao toque" href="#/luz"><b>Hora de ler a luz</b><p>{d.luz === 1 ? '1 medidor para anotar' : `${d.luz} medidores para anotar`}. Toque para começar.</p></a>}
     {cobrar.length > 0 && <><h2>Pagamentos</h2>{cobrar.map((c) => <div key={c.id} className="cartao"><b>{c.nome}</b><p>{c.unidade}: {c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p>
@@ -250,11 +251,13 @@ function Ativa({ l, feito }) {
     {l.conta_saida && <><h2>Conta da saída</h2><LinhasDaSaida {...l.conta_saida} /></>}
     {l.saldo_saida_centavos !== null && <p className="preco">{l.saldo_saida_centavos >= 0 ? 'Para devolver: ' : 'Faltou receber: '}{reais(Math.abs(l.saldo_saida_centavos))}</p>}
     {l.saldo_saida_centavos > 0 && <Devolvi l={l} feito={feito} />}
+    {l.situacao === 'ativa' && l.saida_em && <div className="caixa atencao"><p><b>{l.inquilino.split(' ')[0]} vai sair em {dataBR(l.saida_em)}.</b></p><p>Avisou pelo app em {dataBR(l.aviso_saida_em)}. A conta da saída, no fim desta tela, já abre com esse dia. O aluguel só termina quando você encerrar.</p>
+      {avisoCurto(l, l.saida_em, l.aviso_saida_em) && <p>São menos de 30 dias entre o aviso e a saída, e o prazo do contrato já terá acabado. Pela lei (Lei 8.245, artigo 6º), sem o aviso por escrito de 30 dias, o dono pode cobrar um mês de aluguel. O app não cobra isso sozinho.</p>}</div>}
     {l.situacao === 'ativa' && <Renovar l={l} feito={feito} />}
     {arq && <a className="botao claro" href={`/api/arquivos/${arq}?baixar=1`} download>Baixar o contrato</a>}<Renovacoes l={l} />
     <h2>Para receber</h2>{abertas.length ? abertas.map((c) => <div key={c.id} className="cartao"><p>{c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p>{c.informada_em && <DisseQuePagou c={c} />}<Receber c={c} feito={feito} />{c.informada_em && <NaoCaiu c={c} feito={feito} />}</div>) : <p>Nada em aberto.</p>}
     {pagas.length > 0 && <details><summary>Já recebidos ({pagas.length})</summary><ul className="lista">{pagas.map((c) => <li key={c.id} className="recebido"><span>{c.descricao}<small>{dataBR(c.paga_em)}, {c.forma}{c.valor_pago_centavos !== c.valor_centavos && `. A conta era de ${reais(c.valor_centavos)}`}</small></span><b>{reais(c.valor_pago_centavos)}</b><Recibo c={c} /><VerComprovante c={c} tipo="link" />{podeDesfazer(c) && <Desfazer c={c} feito={feito} />}</li>)}</ul></details>}
-    {l.situacao === 'ativa' && <Saida l={l} feito={feito} />}</>;
+    {l.situacao === 'ativa' && <Saida key={l.saida_em} l={l} feito={feito} />}</>;
 }
 
 const Devolvi = ({ l, feito }) => {
@@ -298,7 +301,7 @@ function Renovar({ l, feito }) {
     <Botao type="submit" ocupado={a.ocupado}>Criar a renovação</Botao><Erro>{a.erro}</Erro></form>;
   if (!l.terminando) return <details><summary>Renovar o contrato</summary>{form}</details>;
   return <div className="cartao"><h2>{l.fim < hoje() ? 'O contrato terminou' : 'O contrato está terminando'}</h2><p>{l.fim < hoje() ? `O prazo acabou em ${dataBR(l.fim)}. O app continua criando os aluguéis até você renovar ou encerrar.` : `O prazo acaba em ${dataBR(l.fim)}.`}</p>
-    <p className={l.quer_renovar === 'sim' ? 'bom' : 'caixa'}>{{ sim: 'A pessoa quer continuar.', nao: 'A pessoa disse que vai sair. Combine o dia com ela.' }[l.quer_renovar] ?? 'A pessoa ainda não respondeu se quer continuar.'}</p>
+    <p className={l.quer_renovar === 'sim' ? 'bom' : 'caixa'}>{{ sim: 'A pessoa quer continuar.', nao: l.saida_em ? 'A pessoa já avisou o dia da saída.' : 'A pessoa disse que vai sair. Combine o dia com ela.' }[l.quer_renovar] ?? 'A pessoa ainda não respondeu se quer continuar.'}</p>
     {!l.quer_renovar && <a className="botao zap" target="_blank" rel="noreferrer" href={zap(l.celular, `${oi} Seu contrato (${l.unidade}) ${l.fim < hoje() ? 'terminou' : 'termina'} em ${dataBR(l.fim)}. Você quer continuar? Responda no app: ${location.origin}`)}>Perguntar pelo WhatsApp</a>}
     {l.quer_renovar === 'nao' ? <details><summary>Renovar mesmo assim</summary>{form}</details> : form}</div>;
 }
@@ -307,7 +310,7 @@ function Renovar({ l, feito }) {
 const aoTopo = (caixa) => { if (caixa) setTimeout(() => caixa.scrollIntoView()); };
 function Saida({ l, feito }) {
   const [aberto, setAberto] = useRascunho(`saida-${l.id}`, false);
-  const [f, setF] = useRascunho(`conta-${l.id}`, { data: hoje(), rendimento: '', danos: '', semMulta: false });
+  const [f, setF] = useRascunho(`conta-${l.id}-${l.saida_em}`, { data: l.saida_em ?? hoje(), rendimento: '', danos: '', semMulta: false });
   const [r, setR] = useState(null);
   const a = useAcao();
   const dados = { data: f.data, rendimento: centavos(f.rendimento || '0'), danos: centavos(f.danos || '0'), semMulta: f.semMulta };
