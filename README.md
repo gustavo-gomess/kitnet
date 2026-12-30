@@ -37,6 +37,7 @@ App para alugar e administrar 4 a 5 kitnets e alguns boxes. Funciona no celular,
 - No primeiro acesso, segue um guia passo a passo: preenche os dados, cadastra unidades e treina um pedido e um pagamento de exemplo. Dá para parar, continuar e rever em Mais > Aprender a usar o app
 - Traz para o app quem já mora lá: cadastra a pessoa com nome, celular e CPF, sem documentos, e manda a senha que o app sorteia. Ao começar o aluguel, marca que os aluguéis antigos e o caução já foram pagos
 - Vê em Gestão o que já funciona e o que pode vir em uma próxima etapa
+- Baixa uma cópia de segurança de tudo em Mais > Cópia de segurança. O Início lembra a cada 30 dias
 - Troca a própria senha em Mais > Trocar minha senha
 
 **Administrador** (quem cuida do app, separado do gestor)
@@ -71,7 +72,7 @@ O banco local é um Postgres embutido, gravado em `dados/`. Não precisa instala
 
 ```
 web/       telas (React). publico, inquilino, gestor, gestao (gráficos), guia e admin ficam em web/src
-server/    app.js (rotas), admin.js (configurador), calculos.js (contas, usadas também na tela do gestor), contrato.js (PDFs), pix.js, asaas.js, whatsapp.js, schema.sql
+server/    app.js (rotas), admin.js (configurador), calculos.js (contas, usadas também na tela do gestor), contrato.js (PDFs), pix.js, asaas.js, whatsapp.js, copia.js (cópia de segurança), schema.sql
 testes/    npm test, e o "celular" usado pelo agente de teste
 .claude/agents/   os dois agentes
 ```
@@ -169,7 +170,19 @@ A API tem custo por mensagem entregue. Confira o preço atual no site da Meta. B
 
 O plano grátis do Render dorme depois de 15 minutos parado, e o da Vercel é só para uso não comercial. Servem para testar. Com inquilinos de verdade, use o plano pago do Render.
 
-O Neon grátis só volta até 6 horas no tempo. Guarde uma cópia do banco todo mês (`pg_dump "$DATABASE_URL" > copia.sql`), fora do repositório.
+### Cópia de segurança
+
+O Neon grátis só volta até 6 horas no tempo. Por isso, uma vez por mês o gestor baixa um arquivo `.gz` em Mais > Cópia de segurança e guarda fora do app. Ele tem todas as tabelas e arquivos, com os documentos e as senhas embaralhadas das pessoas: nunca coloque no repositório. Só ficam de fora as entradas abertas (`sessoes`). O app não guarda cópia sozinho, porque não há onde guardar sem contratar outro serviço.
+
+O app marca a data quando termina de enviar. Ele não sabe se o arquivo foi salvo, então confira se o download terminou.
+
+Para trazer de volta:
+
+1. Crie um banco novo e vazio no Neon. **Não ligue o app nele ainda.**
+2. No computador, com o código do app na mesma versão ou mais novo, coloque o endereço do banco novo em `DATABASE_URL` no `.env` e rode `npm run restaurar -- copia-kitnet-2026-01-31.gz`.
+3. Troque `DATABASE_URL` no Render e ligue o app. Todos entram de novo, com a mesma senha.
+
+O comando só aceita banco vazio, recusa arquivo pela metade e grava tudo ou nada. Faça um teste em um banco separado antes de precisar.
 
 ### Acesso do administrador
 
@@ -194,7 +207,7 @@ No Claude Code, dentro desta pasta: *"Use o construtor para fazer X e depois o i
 
 ## Testes
 
-`npm test` confere as contas, o caminho completo de uma locação, quem pode ver o quê e o Asaas simulado. Para rodar em um Postgres de verdade e **vazio**: `TESTE_DATABASE_URL=... node --test testes/fluxo.test.js`.
+`npm test` confere as contas, o caminho completo de uma locação, quem pode ver o quê e o Asaas simulado. Para rodar em um Postgres de verdade e **vazio**: `TESTE_DATABASE_URL=... node --test testes/fluxo.test.js`. A cópia usa dois bancos vazios: `TESTE_DATABASE_URL=... TESTE_DATABASE_URL_2=... node --test testes/copia.test.js`.
 
 ## Segurança
 

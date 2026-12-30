@@ -49,7 +49,7 @@ export function Painel({ eu }) {
   const esperando = d.pedidos.filter((p) => p.situacao !== 'assinar');
   const cobrar = d.cobrancas.filter((c) => c.faltam <= 5 || c.informada_em || c.nao_caiu_em);
   const chamados = d.reclamacoes.filter((r) => r.situacao !== 'resolvida');
-  const nada = !d.luz && !d.renovar.length && !d.saidas.length && !d.devolver.length && !esperando.length && !cobrar.length && !chamados.length;
+  const nada = !d.copia.lembrar && !d.luz && !d.renovar.length && !d.saidas.length && !d.devolver.length && !esperando.length && !cobrar.length && !chamados.length;
   return <Tela titulo={`Olá, ${eu.nome.split(' ')[0]}`}>
     {aj && !(aj.nome && aj.documento && aj.pix_chave && aj.whatsapp) && <div className="caixa atencao"><b>Falta completar seus dados</b><p>Nome, CPF, WhatsApp e chave Pix são usados no contrato e nos pagamentos.</p><a className="botao" href="#/dados">Completar agora</a></div>}
     <div className="numeros"><div><small>Recebido neste mês</small><b>{reais(d.recebido)}</b></div><div className={d.atrasado ? 'ruim' : ''}><small>Atrasado</small><b>{reais(d.atrasado)}</b></div></div>
@@ -59,6 +59,7 @@ export function Painel({ eu }) {
     {d.saidas.length > 0 && <><h2>Vão sair</h2>{d.saidas.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>{l.inquilino}</b><p>{l.unidade}. {l.saida_em < hoje() ? `Avisou que saía em ${dataBR(l.saida_em)}` : l.saida_em === hoje() ? 'Sai hoje' : `Sai em ${dataBR(l.saida_em)}`}</p><small className={`selo ${l.saida_em <= hoje() ? 'aberta' : 'andamento'}`}>{l.saida_em <= hoje() ? 'Fazer a conta e encerrar' : `Avisou em ${dataBR(l.aviso_saida_em)}`}</small></a>)}</>}
     {d.devolver.map((l) => <a key={l.id} className="cartao toque" href={`#/locacao/${l.id}`}><b>Devolver {reais(l.saldo_saida_centavos)} para {l.inquilino}</b><p>{l.unidade}. Saiu em {dataBR(l.encerrada_em)}. Já devolveu? Toque para marcar.</p></a>)}
     {d.luz > 0 && <a className="cartao toque" href="#/luz"><b>Hora de ler a luz</b><p>{d.luz === 1 ? '1 medidor para anotar' : `${d.luz} medidores para anotar`}. Toque para começar.</p></a>}
+    {d.copia.lembrar && <a className="cartao toque" href="#/copia"><b>Hora de guardar uma cópia</b><p>{d.copia.ultima ? `A última foi em ${dataBR(d.copia.ultima)}.` : 'Você ainda não guardou nenhuma.'} Toque para baixar.</p></a>}
     {cobrar.length > 0 && <><h2>Pagamentos</h2>{cobrar.map((c) => <div key={c.id} className="cartao"><b>{c.nome}</b><p>{c.unidade}: {c.descricao}</p><p><b>{reais(c.valor_hoje)}</b>, {quando(c)}</p><Esperando c={c} />
       {c.informada_em ? <DisseQuePagou c={c} />
         : <a className="botao zap" target="_blank" rel="noreferrer" href={zap(c.celular, recado(c))} onClick={() => api(`/cobrancas/${c.id}/avisada`, { corpo: {} }).then(recarregar, () => {})}>{d.zap && !c.avisada_em ? 'Avisar agora (o app também avisa sozinho)' : c.avisada_em ? `Avisar de novo (avisado em ${new Date(c.avisada_em).toLocaleDateString('pt-BR')})` : 'Avisar pelo WhatsApp'}</a>}
@@ -407,7 +408,22 @@ function Saida({ l, feito }) {
 }
 
 export function Mais({ sair }) {
-  return <Tela titulo="Mais"><a className="botao claro" href="#/guia">Aprender a usar o app</a><a className="botao claro" href="#/luz">Luz dos inquilinos</a><a className="botao claro" href="#/chamados">Problemas avisados</a><a className="botao claro" href="#/dados">Meus dados e Pix</a><a className="botao claro" href="#/avisos">Avisos pelo WhatsApp</a><a className="botao claro" href="#/modelos">Texto dos contratos</a><a className="botao claro" href="#/senha">Trocar minha senha</a><Confirmar tipo="link" botao="Sair do app" pergunta="Quer sair do app?" sim="Sim, sair" acao={sair}><p>Para voltar, você vai precisar do celular e da senha.</p></Confirmar></Tela>;
+  return <Tela titulo="Mais"><a className="botao claro" href="#/guia">Aprender a usar o app</a><a className="botao claro" href="#/luz">Luz dos inquilinos</a><a className="botao claro" href="#/chamados">Problemas avisados</a><a className="botao claro" href="#/dados">Meus dados e Pix</a><a className="botao claro" href="#/avisos">Avisos pelo WhatsApp</a><a className="botao claro" href="#/modelos">Texto dos contratos</a><a className="botao claro" href="#/copia">Cópia de segurança</a><a className="botao claro" href="#/senha">Trocar minha senha</a><Confirmar tipo="link" botao="Sair do app" pergunta="Quer sair do app?" sim="Sim, sair" acao={sair}><p>Para voltar, você vai precisar do celular e da senha.</p></Confirmar></Tela>;
+}
+
+// Baixa tudo o que está no banco. O servidor só marca a data quando terminou de mandar.
+export function Copia() {
+  const [baixou, setBaixou] = useState(false);
+  const [d, r, erro] = useDados('/painel', baixou ? 5 : undefined);
+  if (!d) return <Tela titulo="Cópia de segurança" voltar="#/mais"><Carregando erro={erro} tentar={r} /></Tela>;
+  const { ultima, lembrar } = d.copia;
+  return <Tela titulo="Cópia de segurança" voltar="#/mais">
+    <p>Baixe um arquivo com tudo o que está no app: pessoas, contratos, pagamentos, documentos e fotos. Se o banco se perder, quem cuida do app usa esse arquivo para trazer tudo de volta.</p>
+    <p className={lembrar ? 'caixa atencao' : 'caixa'}>{ultima ? `Última cópia: ${dataBR(ultima)}.` : 'Nenhuma cópia ainda.'} Faça uma por mês.</p>
+    <a className="botao" href="/api/copia" download onClick={() => setBaixou(true)}>Baixar a cópia</a>
+    {baixou && <p className="bom" role="status">Baixando. Pode levar alguns minutos. Espere aparecer que o download terminou.</p>}
+    <div className="caixa atencao"><p><b>Guarde em um lugar só seu.</b></p><p>O arquivo tem documentos das pessoas. Não mande em grupo nem por e-mail. De preferência, baixe no computador e guarde também em um pen drive.</p><p>Quando fizer uma cópia nova, apague as antigas. O que você apagou no app continua dentro delas.</p></div>
+  </Tela>;
 }
 
 const NOME_AVISO = { conta_vencendo: 'Conta vencendo', conta_atrasada: 'Conta atrasada', pagamento_recebido: 'Pagamento recebido', pagamento_nao_achado: 'Pagamento não achado', pedido_aprovado: 'Pedido aprovado', pedido_encerrado: 'Pedido não aprovado', assinar_de_novo: 'Assinar de novo', contrato_confirmado: 'Contrato confirmado', contrato_terminando: 'Contrato terminando', renovacao_pronta: 'Renovação para assinar', problema_respondido: 'Resposta a um problema', resumo_do_dia: 'Seu resumo do dia' };

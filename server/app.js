@@ -3,11 +3,14 @@ import QRCode from 'qrcode';
 import { randomBytes, randomInt, scrypt, createHash, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as calc from './calculos.js';
 import { codigoPix } from './pix.js';
 import * as asaas from './asaas.js';
 import { rotasAdmin } from './admin.js';
+import { DIAS_ENTRE_COPIAS, lerCopia } from './copia.js';
 import { MODELOS_ZAP, enviarZap, zapLigado } from './whatsapp.js';
 import { MODELOS, preencher, contratoPDF, reciboPDF, relatorioPDF, evolucaoPDF } from './contrato.js';
 
@@ -992,6 +995,34 @@ export function criarApp(db) {
     res.json({ ok: true });
   });
 
+  // ---------- cópia de segurança ----------
+  // Só o gestor: o arquivo tem os documentos das pessoas, e o administrador não vê documentos.
+  let copiando = false;
+  app.get('/api/copia', gestor, async (_req, res) => {
+    exige(!copiando, 'Já existe uma cópia sendo baixada. Espere ela terminar e tente de novo.', 409);
+    copiando = true;
+    try {
+      await tx(async (fn) => {
+        const linhas = await lerCopia(fn);
+        res.attachment(`copia-kitnet-${calc.hoje()}.gz`).type('application/gzip');
+        res.setTimeout(120_000, () => res.destroy()); // internet parada não pode segurar o banco
+        await pipeline(linhas, createGzip(), res);
+      });
+      // Só chega aqui se tudo foi enviado.
+      await q("insert into ajustes values ('copia_em',$1) on conflict (chave) do update set valor=excluded.valor", [calc.hoje()]);
+    } catch (e) {
+      if (!res.headersSent && !res.destroyed) throw e;
+      console.error('cópia interrompida:', e.message);
+      res.destroy(); // o celular mostra que o download falhou
+    } finally { copiando = false; }
+  });
+  // Lembra depois de 30 dias, ou se já houve aluguel e nunca foi feita.
+  async function situacaoDaCopia() {
+    const [c] = await q("select valor from ajustes where chave='copia_em'");
+    const [{ alugou }] = await q("select exists (select 1 from locacoes where situacao in ('ativa','encerrada')) as alugou");
+    return { ultima: c?.valor ?? null, lembrar: c ? calc.dias(c.valor, calc.hoje()) >= DIAS_ENTRE_COPIAS : alugou };
+  }
+
   // ---------- gestor ----------
   app.get('/api/painel', gestor, async (_req, res) => {
     await gerarCobrancas();
@@ -1000,7 +1031,7 @@ export function criarApp(db) {
       where c.situacao='aberta' order by c.vencimento`)).map(verCobranca);
     const [{ recebido }] = await q("select coalesce(sum(valor_pago_centavos),0)::int as recebido from cobrancas where situacao='paga' and tipo<>'caucao' and to_char(paga_em,'YYYY-MM')=$1", [dia.slice(0, 7)]);
     res.json({
-      recebido, automatico: asaas.asaasLigado(), zap: zapLigado(), cobrancas: abertas,
+      recebido, copia: await situacaoDaCopia(), automatico: asaas.asaasLigado(), zap: zapLigado(), cobrancas: abertas,
       atrasado: abertas.filter((c) => c.faltam < 0).reduce((t, c) => t + c.valor_hoje, 0),
       pedidos: await q(`${SQL_LOCACAO} where l.situacao in ('analise','assinar','conferir') order by l.id`),
       renovar: (await terminando(PERTO_DO_FIM)).filter((l) => l.renovacao || !l.saida_em).map((l) => ({ id: l.id, inquilino: l.inquilino, unidade: l.unidade, fim: l.fim, quer_renovar: l.quer_renovar, renovacao: l.renovacao })),
