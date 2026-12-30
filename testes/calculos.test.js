@@ -47,11 +47,14 @@ test('acerto em data futura: conta os aluguéis até lá, sem atraso que ainda n
   const cobrancas = [aluguel('2027-01-10', '2027-02-10')];
   const conta = (extra) => c.acertoSaida({ locacao, cobrancas, saida: '2027-04-20', dia: '2027-01-20', ...extra });
   assert.deepEqual(conta().debitos, [
-    { texto: 'A em aberto', valor: 80000 },
-    { texto: 'Aluguel de 10/02 a 10/03 em aberto', valor: 80000 },
-    { texto: 'Aluguel de 10/03 a 10/04 em aberto', valor: 80000 },
+    { texto: 'A, a vencer até lá', valor: 80000 },
+    { texto: 'Aluguel de 10/02 a 10/03, a vencer até lá', valor: 80000 },
+    { texto: 'Aluguel de 10/03 a 10/04, a vencer até lá', valor: 80000 },
     { texto: 'Aluguel de 10/04 a 10/05: 10 dias usados', valor: Math.round((80000 * 10) / 30) },
   ]);
+  assert.deepEqual(conta({ dia: '2027-02-10', saida: '2027-03-10' }).debitos.map((d) => d.texto), ['A em aberto', 'Aluguel de 10/02 a 10/03, a vencer até lá'], 'o que vence hoje já está em aberto');
+  assert.equal(conta({ dia: '2027-02-20', saida: '2027-03-10' }).debitos[0].texto, 'A em aberto, com multa e juros');
+  assert.equal(conta({ locacao: { ...locacao, dia_vencimento: 5 }, cobrancas: [], saida: '2027-02-15' }).debitos[0].texto, 'Aluguel de 10/01 a 10/02, a vencer', 'vence só depois da saída');
   assert.equal(conta({ saida: '2027-04-10' }).totalDebitos, 240000, 'sair no dia do vencimento não começa outro mês');
   assert.equal(conta({ cobrancas: [...cobrancas, aluguel('2027-02-10', '2027-03-10', 'cancelada')], saida: '2027-03-10' }).totalDebitos, 80000, 'cancelada não volta');
   assert.equal(conta({ locacao: { ...locacao, valor_centavos: undefined } }).totalDebitos, 80000, 'sem o valor do aluguel, não completa');

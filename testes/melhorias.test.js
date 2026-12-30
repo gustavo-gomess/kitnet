@@ -432,6 +432,8 @@ test('quem já mora: o gestor cadastra, a pessoa entra com a senha sorteada, e o
   const { cobrancas } = await locacao(id, rosa);
   assert.equal(cobrancas.filter((c) => c.situacao === 'paga').length, 4, 'caução e 3 aluguéis');
   assert.ok(cobrancas.every((c) => c.situacao === 'paga' || c.vencimento >= hoje()));
+  const { linhas } = (await gestor('GET', `/relatorio?mes=${somaMeses(inicio, 1).slice(0, 7)}`)).j;
+  assert.equal(linhas.find((x) => x.nome === 'Rosa Inventada').forma, 'pago antes do app', 'o relatório do mês passado muda e diz por quê');
 });
 
 test('gastos: só o gestor anota, corrige e apaga, e o caução e a contadora ficam de fora', async () => {
@@ -442,6 +444,10 @@ test('gastos: só o gestor anota, corrige e apaga, e o caução e a contadora fi
   const [antes, rel] = [await ver(), await relatorio()];
   assert.equal(antes.meses.at(-1).recebido, rel.total, 'o mesmo recebido do relatório, sem caução');
   for (const x of [{ valor_centavos: 0 }, { valor_centavos: null }, { data: somaDias(hoje(), 1) }, { data: '' }, { tipo: 'x' }, { tipo: 'toString' }, { unidade_id: 999 }, { unidade_id: '1' }]) assert.equal((await gestor('POST', '/gastos', { ...dados, ...x })).status, 400, JSON.stringify(x));
+  const erro = async (x) => { const { j } = await gestor('POST', '/gastos', { ...dados, ...x }); return [j.campo, j.erro]; };
+  for (const v of [null, 0, 'x']) assert.deepEqual(await erro({ valor_centavos: v }), ['valor', 'Confira o valor do gasto. Escreva quanto foi, como 150,00.']);
+  assert.match((await erro({ data: somaDias(hoje(), 1) })).join(), /^data,Esse dia ainda não chegou/);
+  assert.match((await erro({ data: '' })).join(), /^data,Confira o dia/);
 
   const { id } = (await gestor('POST', '/gastos', dados)).j;
   const geral = (await gestor('POST', '/gastos', { ...dados, unidade_id: null, tipo: 'imposto', descricao: '', valor_centavos: 9000 })).j.id;

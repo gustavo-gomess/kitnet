@@ -25,7 +25,8 @@ export const marcarPosicao = (lembrar) => {
   requestAnimationFrame(tentar);
 };
 // Volta de verdade, igual ao botão do celular. Sem tela anterior (link aberto direto), vai para "pai".
-export const voltarPara = (pai) => { if (history.state?.i > 0) history.back(); else trocarPor(pai); };
+// Com "doTopo", a tela de antes abre do começo, para mostrar um recado.
+export const voltarPara = (pai, doTopo) => { if (doTopo) delete alturas[posicao - 1]; if (history.state?.i > 0) history.back(); else trocarPor(pai); };
 // Para tarefas em passos: "n" conta quantos passos foram abertos, para sair de todos de uma vez no fim.
 export const avancar = (r) => { history.pushState({ n: (history.state?.n ?? 0) + 1 }, '', r); dispatchEvent(new Event('hashchange')); };
 export const voltarUma = () => voltarPara('#/');
@@ -41,6 +42,7 @@ export const concluir = (r) => {
 // Guarda o que foi digitado enquanto o app está aberto: sair da tela e voltar não apaga.
 const rascunhos = new Map();
 export const esquecer = (chave) => rascunhos.delete(chave);
+export const lembrar = (chave, v) => rascunhos.set(chave, v);
 export function useRascunho(chave, inicial) {
   const [v, setV] = useState(() => rascunhos.get(chave) ?? inicial);
   return [v, (x) => { rascunhos.set(chave, x); setV(x); }];
@@ -60,6 +62,9 @@ export function useDados(caminho, cada) {
   }, [recarregar, cada]);
   return [d, recarregar, erro];
 }
+
+// Em "ref", traz para o meio da tela o que acabou de aparecer.
+export const aoCentro = (caixa) => caixa?.scrollIntoView({ block: 'center' });
 
 // Faz uma ação com botão travado e mostra o erro em português simples.
 export function useAcao() {
@@ -142,7 +147,7 @@ export function usePergunta(aoFechar) {
   return [nivel > 0, abrir, fechar];
 }
 
-// Pergunta antes de fazer algo que não tem volta.
+// Pergunta antes de fazer algo que não tem volta. "children" pode ser função, para apagar o erro quando a pessoa corrige.
 export function Confirmar({ botao, pergunta, sim, tipo = 'claro', acao, children }) {
   const a = useAcao();
   const caixa = useRef();
@@ -151,7 +156,7 @@ export function Confirmar({ botao, pergunta, sim, tipo = 'claro', acao, children
   // O erro sai embaixo dos botões: sem rolar, a barra do menu esconde.
   useEffect(() => { if (a.erro) caixa.current?.lastElementChild.scrollIntoView({ block: 'center' }); }, [a.erro]);
   if (!aberto) return <Botao tipo={tipo} onClick={abrir}>{botao}</Botao>;
-  return <div className="pergunta" ref={caixa}><p><b>{pergunta}</b></p>{children}
+  return <div className="pergunta" ref={caixa}><p><b>{pergunta}</b></p>{typeof children === 'function' ? children(a) : children}
     <Botao ocupado={a.ocupado} onClick={() => a.fazer(async () => { await acao(); fechar(); })}>{sim}</Botao>
     <Botao tipo="claro" onClick={() => { a.setErro(''); fechar(); }}>Não, voltar</Botao><Erro>{a.erro}</Erro></div>;
 }

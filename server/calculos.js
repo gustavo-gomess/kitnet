@@ -99,7 +99,9 @@ export function acertoSaida({ locacao, cobrancas, saida, rendimento = 0, danos =
     if (c.situacao === 'aberta' && usados > 0) {
       const cheio = usados === total;
       const valor = cheio ? valorHoje(c, atrasoAte) : Math.round((c.valor_centavos * usados) / total);
-      debitos.push({ texto: cheio ? `${c.descricao} em aberto${valor > c.valor_centavos ? ', com multa e juros' : ''}` : `${c.descricao}: ${usados} dias usados`, valor });
+      // Só na conta de um dia futuro: o que ainda não venceu não é dívida.
+      const estado = saida > dia && c.vencimento > dia ? (c.vencimento <= saida ? ', a vencer até lá' : ', a vencer') : ` em aberto${valor > c.valor_centavos ? ', com multa e juros' : ''}`;
+      debitos.push({ texto: cheio ? c.descricao + estado : `${c.descricao}: ${usados} dias usados`, valor });
     }
     if (c.situacao === 'paga' && usados < total) {
       creditos.push({ texto: `${c.descricao} pago e não usado`, valor: Math.round((c.valor_centavos * (total - usados)) / total) });

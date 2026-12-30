@@ -1,8 +1,8 @@
 // Gestão: o acompanhamento do negócio, com gráficos. Só mostra; nada aqui muda os aluguéis.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { TIPOS_GASTO, dias } from '../../server/calculos.js';
 import { api, centavos, dataBR, hoje, reais, semCentavos } from './api.js';
-import { Botao, Campo, Carregando, Confirmar, Erro, Tela, esquecer, useAcao, useDados, useRascunho, voltarPara } from './ui.jsx';
+import { Botao, Campo, Carregando, Confirmar, Erro, Tela, esquecer, lembrar, useAcao, useDados, useRascunho, voltarPara } from './ui.jsx';
 
 const doMes = (m, f) => new Date(`${m}-15T12:00:00`).toLocaleDateString('pt-BR', f);
 const mesBR = (m) => doMes(m, { month: 'long', year: 'numeric' });
@@ -72,7 +72,7 @@ function Ocupacao({ d }) {
 }
 
 const Proximos = ({ d }) => <>
-  {soma(d.proximos, 'contrato') + soma(d.proximos, 'se_renovar') > 0 && <Colunas titulo="Aluguéis dos próximos 6 meses" soma="Total, se todos continuarem" explica="O que vai vencer, se ninguém sair antes. A parte cinza depende de a pessoa continuar depois do fim do contrato." linhas={d.proximos}
+  {soma(d.proximos, 'contrato') + soma(d.proximos, 'se_renovar') > 0 && <Colunas titulo="Aluguéis dos próximos 6 meses" soma="Total, se todos continuarem" explica="O que vai vencer. De quem avisou que vai sair, o último a entrar é o aluguel do mês da saída. A parte cinza depende de a pessoa continuar depois do fim do contrato." linhas={d.proximos}
     series={[{ campo: 'contrato', nome: 'Dentro do contrato', cor: 'var(--dado)' }, { campo: 'se_renovar', nome: 'Só se continuar', cor: 'var(--talvez)' }]} />}
   {d.terminam.length > 0 ? <><h2>Contratos no fim do prazo</h2><p>Já terminaram ou terminam em até 60 dias. Toque para renovar ou combinar a saída.</p><Pessoas lista={d.terminam} texto={(l) => `${l.unidade}. ${l.fim < hoje() ? 'Terminou' : 'Termina'} em ${dataBR(l.fim)}`} /></> : <p className="bom">Nenhum contrato termina nos próximos 60 dias.</p>}
 </>;
@@ -107,15 +107,18 @@ function Numeros({ tipo, parte, setParte, admin }) {
 const Sobra = ({ v }) => <b className={v < 0 ? 'menos' : ''}>{v < 0 ? `− ${reais(-v)}` : reais(v)}</b>;
 export function Gastos() {
   const [d, r, erro] = useDados('/gastos');
-  const [mes, setMes] = useRascunho('gastos-mes', '');
+  const [mes, setMes] = useRascunho('gastos-mes', hoje().slice(0, 7));
+  const [guardado, setGuardado] = useRascunho('gasto-guardado', ''); // o mês do gasto que acabou de ser guardado
+  useEffect(() => { esquecer('gasto-guardado'); }, []);
   if (!d) return <Tela titulo="Gastos e quanto sobra" voltar="#/gestao"><Carregando erro={erro} tentar={r} /></Tela>;
   const p = d.meses.find((m) => m.mes === mes) ?? d.total;
   const lista = d.lista.filter((g) => !p.mes || g.data.startsWith(p.mes));
   const unidades = p.unidades.filter((u) => u.recebido || u.gasto);
   return <Tela titulo="Gastos e quanto sobra" voltar="#/gestao">
+    {guardado && <p className="bom" role="status">Gasto guardado{d.meses.some((m) => m.mes === guardado) ? '.' : ` em ${mesBR(guardado)}. Ele não entra nas contas abaixo, que mostram só os últimos 12 meses.`}</p>}
     <a className="botao" href="#/gasto/novo">Anotar um gasto</a>
     {!d.meses.length ? <p className="caixa">Os números aparecem aqui quando houver um recebimento ou um gasto.</p> : <>
-      <label className="campo"><span>Período</span><select value={p.mes ?? ''} onChange={(e) => setMes(e.target.value)}><option value="">{d.meses.length === 1 ? 'Tudo' : `Os ${d.meses.length} meses juntos`}</option>{[...d.meses].reverse().map((m) => <option key={m.mes} value={m.mes}>{mesBR(m.mes)}</option>)}</select></label>
+      <label className="campo"><span>Período</span><select value={p.mes ?? ''} onChange={(e) => { setMes(e.target.value); setGuardado(''); }}><option value="">{d.meses.length === 1 ? 'Tudo' : `Os ${d.meses.length} meses juntos`}</option>{[...d.meses].reverse().map((m) => <option key={m.mes} value={m.mes}>{mesBR(m.mes)}</option>)}</select></label>
       <ul className="lista"><li><span>Recebido</span><b>{reais(p.recebido)}</b></li><li><span>Gasto</span><b className="menos">− {reais(p.gasto)}</b></li><li><span><b>{p.sobra < 0 ? 'Faltou' : 'Sobrou'}</b></span><Sobra v={p.sobra} /></li></ul>
       <p className="miudo">Caução não entra, porque é um dinheiro guardado. A conta usa só os gastos que você anotou aqui.</p>
       <h2>Por unidade</h2>
@@ -137,13 +140,13 @@ function FormGasto({ g, unidades, recarregar }) {
   const chave = `gasto-${g?.id ?? 'novo'}`;
   const [f, setF] = useRascunho(chave, { valor: g ? semCentavos(g.valor_centavos) : '', data: g?.data ?? hoje(), unidade: String(g?.unidade_id ?? ''), tipo: g?.tipo ?? '', descricao: g?.descricao ?? '' });
   const a = useAcao();
-  const c = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
-  const sair = () => { esquecer(chave); voltarPara('#/gastos'); };
+  const c = (k, campo = k) => ({ value: f[k], onChange: (e) => { if (a.erroDe(campo)) a.setErro(''); setF({ ...f, [k]: e.target.value }); } });
+  const guardou = () => { const mes = f.data.slice(0, 7); esquecer(chave); lembrar('gastos-mes', mes); lembrar('gasto-guardado', mes); voltarPara('#/gastos', true); };
   return <Tela titulo={g ? 'Corrigir o gasto' : 'Anotar um gasto'} voltar="#/gastos">
-    <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { await api(g ? `/gastos/${g.id}` : '/gastos', { metodo: g ? 'PUT' : 'POST', corpo: { valor_centavos: centavos(f.valor), data: f.data, unidade_id: f.unidade ? Number(f.unidade) : null, tipo: f.tipo, descricao: f.descricao } }); sair(); }); }}>
-      <Campo rotulo="Valor (R$)" inputMode="decimal" placeholder="150,00" {...c('valor')} />
+    <form noValidate onSubmit={(e) => { e.preventDefault(); a.fazer(async () => { await api(g ? `/gastos/${g.id}` : '/gastos', { metodo: g ? 'PUT' : 'POST', corpo: { valor_centavos: centavos(f.valor), data: f.data, unidade_id: f.unidade ? Number(f.unidade) : null, tipo: f.tipo, descricao: f.descricao } }); guardou(); }); }}>
+      <Campo rotulo="Valor (R$)" inputMode="decimal" placeholder="150,00" erro={a.erroDe('valor')} {...c('valor')} />
       <Campo rotulo="Dia" type="date" max={hoje()} erro={a.erroDe('data')} {...c('data')} />
-      <label className="campo"><span>De qual unidade</span><small>Se vale para todas, como o IPTU do prédio, deixe em Geral.</small><select {...c('unidade')}><option value="">Geral</option>{unidades.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}</select><Erro>{a.erroDe('unidade_id')}</Erro></label>
+      <label className="campo"><span>De qual unidade</span><small>Se vale para todas, como o IPTU do prédio, deixe em Geral.</small><select {...c('unidade', 'unidade_id')}><option value="">Geral</option>{unidades.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}</select><Erro>{a.erroDe('unidade_id')}</Erro></label>
       <label className="campo"><span>Tipo</span><select {...c('tipo')}><option value="">Escolha</option>{Object.entries(TIPOS_GASTO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select><Erro>{a.erroDe('tipo')}</Erro></label>
       <Campo rotulo="O que foi (se quiser)" placeholder="Exemplo: troca da torneira" maxLength={200} {...c('descricao')} />
       <Botao type="submit" ocupado={a.ocupado}>Salvar</Botao><Erro>{a.erroGeral}</Erro></form>

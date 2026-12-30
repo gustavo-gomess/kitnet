@@ -1181,11 +1181,13 @@ export function criarApp(db, { mandarPush = enviarPush } = {}) {
     res.json({ lista, unidades, ...calc.sobraPorMes({ receitas, unidades, atual: calc.hoje().slice(0, 7), gastos: lista.map((g) => ({ mes: g.data.slice(0, 7), unidade_id: g.unidade_id, valor: g.valor_centavos })) }) });
   });
   async function dadosGasto(b) {
+    exige(Number.isInteger(b.valor_centavos) && b.valor_centavos >= 1 && b.valor_centavos <= 100_000_000, 'Confira o valor do gasto. Escreva quanto foi, como 150,00.', 400, 'valor');
     const unidade = b.unidade_id ?? null;
     exige(unidade === null || (Number.isInteger(unidade) && (await q('select 1 from unidades where id=$1', [unidade])).length), 'Escolha a unidade ou "Geral".', 400, 'unidade_id');
-    exige(calc.dataValida(b.data) && b.data >= '2000-01-01' && b.data <= calc.hoje(), 'Confira o dia do gasto. Ele não pode ser no futuro.', 400, 'data');
+    exige(calc.dataValida(b.data) && b.data >= '2000-01-01', 'Confira o dia do gasto.', 400, 'data');
+    exige(b.data <= calc.hoje(), 'Esse dia ainda não chegou. Escolha hoje ou um dia que já passou.', 400, 'data');
     exige(typeof b.tipo === 'string' && Object.hasOwn(calc.TIPOS_GASTO, b.tipo), 'Escolha o tipo do gasto.', 400, 'tipo');
-    return [unidade, b.data, b.tipo, texto(b.descricao, 200), centavos(b.valor_centavos, 'gasto', 1)];
+    return [unidade, b.data, b.tipo, texto(b.descricao, 200), b.valor_centavos];
   }
   const semGasto = 'Esse gasto já foi apagado. Abra a tela de novo.';
   app.post('/api/gastos', gestor, async (req, res) => res.json((await q('insert into gastos (unidade_id,data,tipo,descricao,valor_centavos) values ($1,$2,$3,$4,$5) returning id', await dadosGasto(req.body)))[0]));

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { avisoCurto, diaDoVencimento, vencimentoDoMes } from '../../server/calculos.js';
 import { api, cpfBR, maisNovaPrimeiro, dataBR, hoje, prepararArquivo, reais, zap } from './api.js';
-import { AvisosNoCelular, Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, FotosVistoria, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
+import { AvisosNoCelular, Botao, Campo, Carregando, Confirmar, Enviar, Erro, Foto, FotosVistoria, LinhasDaSaida, Recibo, Renovacoes, Respostas, Tela, aoCentro, avancar, concluir, trocarPor, useAcao, useDados, voltarPara, voltarUma } from './ui.jsx';
 
 const DOC = {
   frente: ['Foto da frente do RG ou CNH', 'Coloque o documento na mesa, em um lugar claro. É o lado da sua foto.'],
@@ -293,6 +293,7 @@ export function Pagamentos({ id }) {
 
 export function MeuContrato({ id, dono }) {
   const [l, r, erro] = useLocacao(id);
+  const [desistiu, setDesistiu] = useState(false);
   if (!l) return <Tela titulo="Meu contrato" voltar="#/"><Carregando erro={erro} tentar={r} /></Tela>;
   if (!l.inicio) return <SemContrato />;
   const arq = l.final_id ?? l.assinado_id ?? l.contrato_id;
@@ -306,9 +307,9 @@ export function MeuContrato({ id, dono }) {
       {avisoCurto(l, l.saida_em, l.aviso_saida_em) && <div className="caixa atencao"><p>São menos de 30 dias entre o aviso e a saída.</p><AvisarAntes /></div>}
       <p>As contas continuam até o dono encerrar o aluguel. Combine com ele a entrega da chave.</p>
       <a className="botao claro" href={`#/sair/${id}`}>Mudar o dia ou ver a conta</a>
-      <Confirmar tipo="link" botao="Não vou mais sair" pergunta="Quer continuar no aluguel?" sim="Sim, não vou mais sair" acao={async () => { await api(`/locacoes/${id}/aviso-saida`, { metodo: 'PUT', corpo: { data: null } }); await r(); }}><p>O aviso é apagado, e o dono vê que você não vai mais sair.</p></Confirmar>
+      <Confirmar tipo="link" botao="Não vou mais sair" pergunta="Quer continuar no aluguel?" sim="Sim, não vou mais sair" acao={async () => { await api(`/locacoes/${id}/aviso-saida`, { metodo: 'PUT', corpo: { data: null } }); setDesistiu(true); await r(); }}><p>O aviso some da tela do dono, mas ele não recebe mensagem. Se vocês já combinaram a saída, fale com ele.</p></Confirmar>
       <Falar dono={dono} msg={`Oi! Quero conversar sobre a minha saída (${l.unidade}).`} /></>}
-    {l.situacao === 'ativa' && !l.saida_em && <><h2>Quer sair?</h2>
+    {l.situacao === 'ativa' && !l.saida_em && <>{desistiu && <p className="bom" role="status" ref={aoCentro}>Seu aviso foi apagado. O aluguel continua.</p>}<h2>Quer sair?</h2>
       <p>{l.saida_hoje > 0 ? <>Se você sair hoje, a multa é de <b>{reais(l.saida_hoje)}</b>. Ela diminui a cada dia.</> : l.fim > hoje() ? 'Você pode sair antes do fim do contrato sem multa.' : `Seu prazo ${l.fim < hoje() ? 'já terminou' : 'termina hoje'}. Não tem multa do contrato.`}</p>
       {l.avisar_30 ? <div className="caixa atencao"><AvisarAntes /></div>
         : <p>{l.saida_hoje > 0 && l.caucao_centavos > 0 && 'A multa pode ser descontada do seu caução. '}{l.tipo === 'box' ? 'Combine o dia com o dono antes de sair.' : 'Avise o dono antes de sair.'}</p>}
@@ -323,7 +324,7 @@ export function Vistoria({ id }) {
   if (!l) return <Tela titulo="Fotos da entrada e da saída" voltar="#/"><Carregando erro={erro} tentar={r} /></Tela>;
   return <Tela titulo="Fotos da entrada e da saída" voltar="#/"><p>O dono tirou estas fotos para mostrar como estava ({l.unidade}). Se alguma não estiver certa, fale com ele.</p>
     {!l.vistoria.length && <p>Nenhuma foto ainda.</p>}
-    {[['entrada', 'Quando você entrou'], ['saida', 'Quando você saiu']].map(([m, t]) => l.vistoria.some((f) => f.momento === m) && <div key={m}><h2>{t}</h2><FotosVistoria l={l} momento={m} /></div>)}
+    {[['entrada', 'Na entrada'], ['saida', 'Na saída']].map(([m, t]) => l.vistoria.some((f) => f.momento === m) && <div key={m}><h2>{t}</h2><FotosVistoria l={l} momento={m} /></div>)}
   </Tela>;
 }
 
@@ -343,8 +344,10 @@ export function AvisarSaida({ id }) {
     <Campo rotulo="Dia da saída" ajuda="O dia em que você entrega a chave." type="date" min={hoje()} value={dia} onChange={(e) => setDia(e.target.value)} />
     {dia && !vale && <Erro>Esse dia já passou. Escolha de hoje em diante.</Erro>}
     {vale && !certa && <Carregando erro={erroConta} tentar={contar} />}
-    {certa && <><div className="caixa">{certa.multa > 0 ? <p>Saindo em {dataBR(dia)}, a multa é de <b>{reais(certa.multa)}</b>, porque o contrato vai até {dataBR(l.fim)}.</p> : <p>Saindo em {dataBR(dia)}, <b>não tem multa</b> do contrato.</p>}</div>
-      <details><summary>Ver a conta toda</summary><LinhasDaSaida {...certa} /><p><b>{certa.saldo >= 0 ? 'Para você receber: ' : 'Para você pagar: '}{reais(Math.abs(certa.saldo))}</b></p><p>É uma estimativa. Luz, consertos e pagamentos feitos até lá mudam o valor.</p></details>
+    {certa && <><div className="caixa">{certa.multa > 0 ? <p>Saindo em {dataBR(dia)}, a multa é de <b>{reais(certa.multa)}</b>, porque o contrato vai até {dataBR(l.fim)}.</p> : <p>Saindo em {dataBR(dia)}, <b>não tem multa</b> do contrato.</p>}
+        <p>{certa.saldo === 0 ? 'No total, você não teria nada a pagar nem a receber.' : <>No total, você {certa.saldo < 0 ? 'pagaria' : 'receberia de volta'} cerca de <b className="preco">{reais(Math.abs(certa.saldo))}</b>.</>}</p>
+        <p>A conta já inclui os aluguéis até lá{l.cobrancas.some((c) => c.tipo === 'caucao' && c.situacao === 'paga') && ' e o seu caução'}. É uma estimativa. Luz, consertos e pagamentos feitos até lá mudam o valor.{l.tipo === 'kitnet' && l.cobrancas.some((c) => c.tipo === 'caucao' && c.situacao === 'paga') && ' O rendimento da poupança do caução não está incluído.'}</p></div>
+      <details><summary>Ver a conta toda</summary><LinhasDaSaida {...certa} /><p><b>{certa.saldo >= 0 ? 'Para você receber: ' : 'Para você pagar: '}{reais(Math.abs(certa.saldo))}</b></p></details>
       {avisoCurto(l, dia) && <div className="caixa atencao"><p>Faltam menos de 30 dias para essa saída.</p><AvisarAntes /></div>}
       <Confirmar tipo="" botao="Avisar o dono" pergunta={`Avisar que você vai sair em ${dataBR(dia)}?`} sim="Sim, avisar" acao={async () => { await api(`/locacoes/${id}/aviso-saida`, { metodo: 'PUT', corpo: { data: dia } }); setPronto(true); }}><p>Você pode mudar o dia ou desistir depois.</p>{l.renovacao && <p>O contrato novo que está esperando assinatura é cancelado.</p>}</Confirmar></>}
   </Tela>;
