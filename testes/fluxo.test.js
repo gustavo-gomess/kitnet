@@ -440,3 +440,14 @@ test('recebeu diferente do cobrado, e avisos pelo WhatsApp uma vez só', async (
     meta.closeAllConnections(); meta.close();
   }
 });
+
+test('protege o app: cabeçalhos de segurança e freio para robôs', async () => {
+  assert.match((await ninguem('GET', '/eu')).h.get('content-security-policy'), /default-src 'self'/);
+  // um app só para este teste, para o freio não atrapalhar os outros
+  const outro = criarApp(db).app.listen(0);
+  try {
+    const criar = () => fetch(`http://localhost:${outro.address().port}/api/conta`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"nome":"x"}' });
+    for (let i = 0; i < 30; i++) assert.equal((await criar()).status, 400);
+    assert.equal((await criar()).status, 429);
+  } finally { outro.closeAllConnections(); outro.close(); }
+});

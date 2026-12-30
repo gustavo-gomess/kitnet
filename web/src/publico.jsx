@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, foneBR, reais, zap } from './api.js';
-import { Botao, Campo, Carregando, Erro, Foto, Tela, ir, trocarPor, useAcao, useDados } from './ui.jsx';
+import { Botao, Campo, Carregando, Erro, Foto, Tela, esquecer, ir, trocarPor, useAcao, useDados, useRascunho } from './ui.jsx';
 
 export function Escolher({ eu }) {
   return <Tela titulo="O que você quer alugar?" voltar={eu && '#/'}>
@@ -62,12 +62,13 @@ const CampoFone = (p) => <Campo rotulo="Seu celular com DDD" type="tel" inputMod
 export const CampoSenha = (p) => <Campo type="text" inputMode="numeric" maxLength={6} placeholder="6 números" className="senha" {...p} onChange={(e) => p.mudar(e.target.value.replace(/\D/g, ''))} mudar={undefined} />;
 
 export function Conta({ unidade, aoEntrar }) {
-  const [f, setF] = useState({ nome: '', celular: '', senha: '' });
+  const [f, setF] = useRascunho('conta', { nome: '', celular: '', senha: '' }); // abrir "seus dados" e voltar não apaga
   const a = useAcao();
   return <Tela titulo="Faça seu cadastro" voltar={`#/unidade/${unidade}`}>
     <p>São só 3 informações. Use um celular com WhatsApp: o dono pode chamar você por ele.</p>
     <form onSubmit={(e) => { e.preventDefault(); a.fazer(async () => {
       await api('/conta', { corpo: f });
+      esquecer('conta');
       const { id } = await api('/locacoes', { corpo: { unidade_id: Number(unidade) } });
       await aoEntrar(); trocarPor(`#/pedido/${id}`);
     }); }}>
@@ -77,6 +78,19 @@ export function Conta({ unidade, aoEntrar }) {
       <Botao type="submit" ocupado={a.ocupado}>Continuar</Botao><Erro>{a.erroGeral}</Erro>
     </form>
     <a className="botao claro" href={`#/entrar/${unidade}`}>Já tenho cadastro</a>
+    <a className="botao link" href="#/seusdados">O que fazemos com seus dados</a>
+  </Tela>;
+}
+
+// Conta o que o app faz de verdade com os dados. Se isso mudar no servidor, mude aqui.
+export function SeusDados({ dono }) {
+  return <Tela titulo="O que fazemos com seus dados" voltar="#/">
+    <h2>O que você envia</h2><p>Nome, celular, CPF e fotos dos documentos. Depois, o contrato assinado, os pagamentos e os problemas que você avisar.</p>
+    <h2>Para que serve</h2><p>Para o dono analisar seu pedido, fazer o contrato, cobrar o aluguel e falar com você.</p>
+    <h2>Quem vê</h2><p>O dono vê tudo. Quem cuida do app vê seu cadastro e suas contas, mas não abre seus documentos pelo app. Outros inquilinos não veem nada seu. O contador do dono pode receber seu nome, CPF e os valores que você pagou.</p>
+    <h2>Por quanto tempo</h2><p>Se você desistir ou o pedido não for aprovado, as fotos dos documentos são apagadas na hora. Se você alugar, elas ficam guardadas junto com o contrato.</p>
+    <h2>Quer corrigir, ver ou apagar?</h2><p>Fale com {dono?.nome || 'o dono'}.</p>
+    {dono?.whatsapp && <a className="botao zap" target="_blank" rel="noreferrer" href={zap(dono.whatsapp, 'Oi! Quero falar sobre os meus dados no app do aluguel.')}>Chamar no WhatsApp</a>}
   </Tela>;
 }
 

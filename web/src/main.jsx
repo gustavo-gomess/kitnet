@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api } from './api.js';
-import { Carregando, Confirmar, Tela, marcarPosicao, trocarPor } from './ui.jsx';
+import { Carregando, Confirmar, Protegido, Tela, marcarPosicao, trocarPor } from './ui.jsx';
 import * as P from './publico.jsx';
 import * as I from './inquilino.jsx';
 import * as G from './gestor.jsx';
@@ -37,11 +37,11 @@ function App() {
     const telas = { tabela: <A.Tabela key={a} tabela={a} />, registro: <A.Registro key={`${a}-${b}`} tabela={a} id={b} />, locacao: <A.Registro key={a} tabela="locacoes" id={a} />, unidades: <G.Unidades voltar="#/" />, editar: <G.EditarUnidade key={a} id={a} nova={b === 'salva'} />, dados: <G.Dados key="d" titulo="Dados do dono e Pix" />, modelos: <G.Dados key="m" modelos /> };
     return telas[tela] ?? <A.Inicio sair={sair} />;
   }
-  const abertas = { ver: a ? <P.Lista key={a} tipo={a} eu={eu} /> : <P.Escolher eu={eu} />, unidade: <P.Unidade key={a} id={a} eu={eu} />, conta: <P.Conta unidade={a} aoEntrar={buscar} />, entrar: <P.Entrar unidade={a} dono={dono} aoEntrar={buscar} /> };
+  const abertas = { ver: a ? <P.Lista key={a} tipo={a} eu={eu} /> : <P.Escolher eu={eu} />, unidade: <P.Unidade key={a} id={a} eu={eu} />, conta: <P.Conta unidade={a} aoEntrar={buscar} />, entrar: <P.Entrar unidade={a} dono={dono} aoEntrar={buscar} />, seusdados: <P.SeusDados dono={dono} /> };
   if (!eu) return abertas[tela] ?? (caiu ? <P.Entrar dono={dono} aoEntrar={buscar} caiu /> : <P.Escolher />);
-  const dele = { ver: abertas.ver, unidade: abertas.unidade, pedido: <I.Pedido key={a} id={a} passo={b} trocar={!!c} />, contrato: <I.Contrato key={a} id={a} passo={b} dono={dono} />, renovar: <I.Contrato key={`r${a}`} id={a} passo={b} dono={dono} renovar />, lercontrato: <I.LerContrato id={a} />, lerrenovacao: <I.LerContrato id={a} renovar />, pagar: <I.Pagar key={b} loc={a} id={b} dono={dono} />, pagamentos: <I.Pagamentos id={a} />, meucontrato: <I.MeuContrato id={a} dono={dono} />, reclamar: <I.Reclamar key={a} id={a} passo={b} /> };
+  const dele = { ver: abertas.ver, unidade: abertas.unidade, seusdados: abertas.seusdados, pedido: <I.Pedido key={a} id={a} passo={b} trocar={!!c} />, contrato: <I.Contrato key={a} id={a} passo={b} dono={dono} />, renovar: <I.Contrato key={`r${a}`} id={a} passo={b} dono={dono} renovar />, lercontrato: <I.LerContrato id={a} />, lerrenovacao: <I.LerContrato id={a} renovar />, pagar: <I.Pagar key={b} loc={a} id={b} dono={dono} />, pagamentos: <I.Pagamentos id={a} />, meucontrato: <I.MeuContrato id={a} dono={dono} />, reclamar: <I.Reclamar key={a} id={a} passo={b} /> };
   return dele[tela] ?? <><I.Inicio eu={eu} dono={dono} /><div className="sair"><Confirmar tipo="link" botao="Sair do app" pergunta="Quer mesmo sair?" sim="Sim, sair" acao={sair}><p>Para entrar de novo, você vai precisar do seu celular e da sua senha. Seus pedidos e aluguéis continuam aqui.</p></Confirmar></div></>;
 }
 
-createRoot(document.getElementById('app')).render(<App />);
+createRoot(document.getElementById('app')).render(<Protegido><App /></Protegido>);
 if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {});

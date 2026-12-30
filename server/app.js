@@ -49,7 +49,9 @@ export function criarApp(db) {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use((req, res, next) => {
-    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' });
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin',
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
+    if (process.env.NODE_ENV === 'production') res.set('Strict-Transport-Security', 'max-age=15552000');
     if (req.path.startsWith('/api')) res.set('Cache-Control', 'no-store');
     next();
   });
@@ -73,6 +75,17 @@ export function criarApp(db) {
     await q('delete from sessoes where expira_em < now()');
     res.cookie('sessao', t, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 90 * 86400000, path: '/' });
   }
+  // Segura robôs que criam cadastros ou testam senhas em vários celulares. Folgado, porque várias pessoas podem usar a mesma internet.
+  function limite(maximo, minutos) {
+    let vezes = new Map(), ate = 0;
+    return (req, _res, next) => {
+      if (Date.now() > ate) { vezes = new Map(); ate = Date.now() + minutos * 60_000; }
+      const n = (vezes.get(req.ip) ?? 0) + 1;
+      vezes.set(req.ip, n);
+      exige(n <= maximo, 'Muitas tentativas nesta internet. Espere um pouco e tente de novo.', 429);
+      next();
+    };
+  }
   const lerAjustes = async () => ({ ...AJUSTES, ...Object.fromEntries((await q('select * from ajustes')).map((a) => [a.chave, a.valor])) });
 
   app.get('/api/eu', async (req, res) => {
@@ -80,7 +93,7 @@ export function criarApp(db) {
     res.json({ eu: req.eu ?? null, dono: { nome: a.nome, whatsapp: a.whatsapp } });
   });
 
-  app.post('/api/conta', async (req, res) => {
+  app.post('/api/conta', limite(30, 60), async (req, res) => {
     const nome = texto(req.body.nome, 100);
     const celular = numeros(req.body.celular);
     const senha = String(req.body.senha ?? '');
@@ -104,7 +117,7 @@ export function criarApp(db) {
     return u;
   }
 
-  app.post('/api/entrar', async (req, res) => {
+  app.post('/api/entrar', limite(100, 15), async (req, res) => {
     const u = await conferirSenha(numeros(req.body.celular), req.body.senha);
     exige(u, 'Celular ou senha errados. Confira e tente de novo.', 401);
     await abrirSessao(res, u.id);

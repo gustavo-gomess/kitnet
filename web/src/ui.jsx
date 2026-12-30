@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useRef, useState } from 'react';
 import { api, dataBR, prepararArquivo, reais } from './api.js';
 
 export const ir = (r) => { location.hash = r; };
@@ -73,6 +73,18 @@ export function useAcao() {
   };
   // erroDe('celular') mostra o erro junto do campo certo; erroGeral, o que não é de um campo só.
   return { ocupado, erro, setErro, fazer, erroDe: (c) => (c === campo ? erro : ''), erroGeral: campo ? '' : erro };
+}
+
+// Um defeito em uma tela não pode deixar o app em branco.
+export class Protegido extends Component {
+  state = { quebrou: false };
+  static getDerivedStateFromError() { return { quebrou: true }; }
+  componentDidCatch(e) { console.error(e); }
+  render() {
+    if (!this.state.quebrou) return this.props.children;
+    return <main><h1>Esta tela não abriu</h1><p>O que você já salvou continua guardado. Abra o app de novo. Se acontecer outra vez, avise quem cuida do app e diga qual tela era.</p>
+      <button type="button" className="botao" onClick={() => { location.hash = '#/'; location.reload(); }}>Abrir o app de novo</button></main>;
+  }
 }
 
 export const Erro = ({ children }) => (children ? <p className="erro" role="alert">{children}</p> : null);
